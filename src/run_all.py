@@ -1,0 +1,86 @@
+"""Run the pipeline step by step and resume after an interruption.
+
+Each step runs in its own process so memory is released when it ends. A finished step
+writes a marker in data/run_state/; delete it (or use --from) to run the step again.
+Add your own steps to steps() in the pull request that adds the module.
+
+Examples:
+    python -m src.run_all                       # pilot preset
+    python -m src.run_all --preset full         # standard split
+    python -m src.run_all --only labels features
+    python -m src.run_all --from features
+"""
+import argparse
+import subprocess
+import sys
+import time
+
+from src.config import DATA, DATA_START, PILOT, ROOT, SPLITS
+
+PRESETS = {"pilot": PILOT, "full": {"data_start": DATA_START, "splits": SPLITS}}
+STATE = DATA / "run_state"
+
+
+def steps(preset: str, tag: str, seeds: list[str]) -> list[tuple[str, list[str]]]:
+    cfg = PRESETS[preset]
+    sp = cfg["splits"]
+    data_start, data_end = cfg["data_start"], sp["test"][1]
+    py = [sys.executable, "-u", "-m"]
+    s = ["--seeds", *seeds, "--tag", tag,
+         "--train", *sp["train"], "--val", *sp["val"], "--test", *sp["test"]]
+    return [
+        ("data", py + ["src.data.build_tables", "--start", data_start, "--end", data_end]),
+        ("labels", py + ["src.data.labels", "--start", data_start, "--end", data_end]),
+        ("features", py + ["src.features.baseline_features", "--t0", "second"]),
+        ("gbt_base", py + ["src.models.gbt", *s]),
+        # More steps are added by each module's pull request.
+    ]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--preset", choices=list(PRESETS), default="pilot")
+    ap.add_argument("--tag", help="result name, defaults to the preset name")
+    ap.add_argument("--seeds", nargs="+", default=["0", "1", "2"])
+    ap.add_argument("--from", dest="start_from", help="rerun from this step onward")
+    ap.add_argument("--only", nargs="+", help="run only these steps, in the given order")
+    ap.add_argument("--retries", type=int, default=3)
+    a = ap.parse_args()
+    a.tag = a.tag or a.preset
+
+    STATE.mkdir(parents=True, exist_ok=True)
+    plan = steps(a.preset, a.tag, a.seeds)
+    names = [n for n, _ in plan]
+    if a.start_from:
+        for n in names[names.index(a.start_from):]:
+            (STATE / f"{n}_{a.tag}.done").unlink(missing_ok=True)
+    if a.only:
+        unknown = set(a.only) - set(names)
+        if unknown:
+            sys.exit(f"unknown steps: {sorted(unknown)}")
+        plan = [next(p for p in plan if p[0] == n) for n in a.only]
+
+    t_all = time.time()
+    for name, cmd in plan:
+        done = STATE / f"{name}_{a.tag}.done"
+        if done.exists() and not a.only:
+            print(f"[{name}] already done, skipping", flush=True)
+            continue
+        print(f"\n===== [{name}] start {time.strftime('%H:%M:%S')} =====", flush=True)
+        t0 = time.time()
+        for attempt in range(1, a.retries + 1):
+            try:
+                subprocess.run(cmd, cwd=ROOT, check=True)
+                break
+            except subprocess.CalledProcessError as err:
+                print(f"[{name}] failed (attempt {attempt}/{a.retries}): {err}", flush=True)
+                if attempt == a.retries:
+                    sys.exit(f"[{name}] stopped. Fix the error and run the same command to resume.")
+                time.sleep(30 * attempt)
+        done.write_text(time.strftime("%Y-%m-%d %H:%M:%S"))
+        print(f"===== [{name}] done in {(time.time() - t0) / 60:.1f} min =====", flush=True)
+    print(f"\nAll steps done in {(time.time() - t_all) / 60:.1f} min", flush=True)
+
+
+if __name__ == "__main__":
+    main()

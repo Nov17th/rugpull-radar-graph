@@ -1,0 +1,59 @@
+# Rugpull Radar Graph
+
+**Early Rug-Pull Detection for New Memecoin Tokens via Wallet-Token Link Analysis**
+
+Within the first seconds to five minutes after a new memecoin token is created on Pump.fun
+(Solana), the radar scores whether the token will survive its first 24 hours or be rugged.
+
+Rug pulls behave like web spam: coordinated wallets buy into new tokens the way link farms
+boost spam pages. The main method propagates trust and distrust from tokens with known
+outcomes to new tokens through their shared buyer wallets (seeded TrustRank / BadRank,
+extensions of PageRank). It is compared with:
+
+- a feature-only gradient-boosting baseline,
+- plain PageRank and HITS on the same graph,
+- graph neural networks (GraphSAGE, BWGNN).
+
+## Data
+
+[Slinky21/Pumpfun_v2_dataset](https://huggingface.co/datasets/Slinky21/Pumpfun_v2_dataset), CC-BY-4.0.
+*Data provided by Slinky21, Pumpfun Solana Dataset (2026).*
+Tables used: `create`, `trade`, `graduate`. Data is never committed to this repository.
+
+## Setup
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pytest
+```
+
+Low-memory machines: set `DUCKDB_MEMORY_LIMIT=4GB` and `DUCKDB_THREADS=4`.
+
+## Running
+
+Every step runs through `src/run_all.py` and resumes where it stopped.
+
+```bash
+python -m src.run_all                    # pilot preset
+python -m src.run_all --preset full      # standard split
+python -m src.run_all --only features gbt_base
+```
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `src/config.py` | Paths, checkpoints, label definition, splits |
+| `src/data/` | Loading, cleaning, labels |
+| `src/features/` | Features per checkpoint |
+| `src/graph/` | Wallet-token graph and score propagation |
+| `src/models/` | Baselines, main model, GNNs |
+| `tests/` | Unit tests |
+| `docs/CONVENTIONS.md` | Shared definitions (labels, checkpoints, splits, metrics) |
+
+## Contributing
+
+Work on a branch, open a pull request, and merge after one other member has reviewed it.
+Do not commit data, credentials or generated predictions.
