@@ -1,0 +1,23 @@
+\subsection*{TV4: Graph Propagation Progress}
+
+The main method propagates good and bad outcomes from historical tokens through
+their shared buyer wallets, following the TrustRank/BadRank analogy to web-spam
+detection. The propagation core is now available in the new repository. Hourly
+snapshots use only earlier edges and eligible outcomes; wallets whose historical
+degree exceeds 2,000 are removed. Checkpoint 0 includes trades in the creation
+second.
+
+On the labeled pilot, depths $k=1,2,3$ completed at 0, 30, 60 and 300 seconds,
+producing 12 graph-feature tables with 514,079 tokens each. Coverage, uniqueness
+and score-range checks pass, together with eight tests of temporal boundaries,
+seed exclusions, hub filtering and checkpoint visibility. Recomputed $k=1$
+matches the supplied features except for a corrected final-checkpoint cutoff
+affecting 4, 8 and 21 tokens at 30, 60 and 300 seconds respectively.
+
+These results validate implementation and feature coverage, not predictive
+accuracy or the choice of $k$. The current seven-day window and hub limit are
+defaults, not validation-selected winners. The first snapshots have shorter
+history because pilot data begins on August 10. The next phase compares hub
+limits and windows, adds creator-edge and shuffled-seed controls, and uses TV2's
+common GBT and evaluator. Final-test labels and final-test model evaluation
+have not been used.
