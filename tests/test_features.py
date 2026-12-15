@@ -35,9 +35,14 @@ def test_open_t(data):
 
 
 def test_history_uses_only_past_outcomes(data):
-    """All tokens of a creator created at the same second cannot see each other's outcomes."""
+    """Creator history counts an outcome only once it is known, and only from non-excluded tokens."""
     _, out = data
     labels.build_tokens(START, END)
     bf.build_features([0])
-    f = _feat(out, 0)
-    assert (f[["cr_prev_grad", "cr_prev_drain", "cr_prev_surv"]].fillna(0) == 0).all().all()
+    f = _feat(out, 0).fillna(0)
+    assert f.loc["A", "cr_prev_5d"] == 1 and f.loc["A", "cr_prev_grad"] == 1   # A0 graduated the day before
+    assert f.loc["H", "cr_prev_5d"] == 1 and f.loc["H", "cr_prev_drain"] == 0  # G created, drain not yet certain
+    assert f.loc["K", "cr_prev_drain"] == 0      # created in the same second as G's drain_ts: not yet known
+    assert f.loc["I", "cr_prev_drain"] == 1                                    # G's drain_ts is before I
+    assert f.loc["J", "cr_prev_5d"] == 1 and f.loc["J", "cr_prev_surv"] == 0   # E survived but is excluded
+    assert f.loc[["B", "C", "D", "F"], ["cr_prev_grad", "cr_prev_drain", "cr_prev_surv"]].eq(0).all().all()

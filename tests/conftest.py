@@ -11,11 +11,16 @@ import src.data.labels as labels
 import src.features.baseline_features as bf
 
 T0 = int(datetime(2026, 8, 15, tzinfo=timezone.utc).timestamp())
-START, END = "2026-08-15", "2026-08-16"
+START, END = "2026-08-14", "2026-08-17"
 
-# token -> creator
-TOKENS = {"A": "cA", "B": "cB", "C": "cC", "D": "cD", "E": "cE", "F": "cF", "Z": "cZ"}
-CREATED = {m: T0 for m in TOKENS} | {"E": T0 + 10_000, "Z": T0 + 20_000}
+# token -> creator. Creators cA, cG and cE make several tokens, for the history features:
+#   A0 (cA) graduates the day before A is created          -> A sees 1 graduation
+#   G (cG) is drained, certain at G + 3600 (drain_ts)        -> H (before) and K (same second) see 0, I (after) 1
+#   E (cE) survives but is excluded (gap in hour 1)          -> J (created after E's outcome) sees 0 survivals
+TOKENS = {"A": "cA", "B": "cB", "C": "cC", "D": "cD", "E": "cE", "F": "cF", "Z": "cZ",
+          "A0": "cA", "G": "cG", "H": "cG", "K": "cG", "I": "cG", "J": "cE"}
+CREATED = {m: T0 for m in TOKENS} | {"E": T0 + 10_000, "Z": T0 + 20_000, "A0": T0 - 86_400,
+                                     "H": T0 + 1_800, "K": T0 + 3_600, "I": T0 + 7_200, "J": T0 + 10_000 + 86_500}
 
 
 def late(mint: str, real: float, slot0: int) -> list[tuple]:
@@ -39,11 +44,15 @@ TRADES = (
     # F: two trades share (slot, tx_index); file order decides the last one (real_sol 0.01 -> drained)
     + [("F", "cF", T0, 5, 7, 0, True, 1.0, 4.0), ("F", "y1", T0 + 10, 6, 1, 10, True, 0.5, 4.5),
        ("F", "y2", T0 + 10, 6, 1, 10, False, 4.49, 0.01)] + late("F", 3.0, 500)
+    # G: drained in hour 1
+    + [("G", "cG", T0, 1, 9, 0, True, 1.0, 5.0), ("G", "cG", T0 + 20, 3, 9, 20, False, 4.99, 0.01)]
+    # A0: graduates at A0 + 100
+    + [("A0", "cA", T0 - 86_400, 1, 0, 0, True, 80.0, 85.0)]
     # Z: sets the end of the trade data at T0 + 20000 + 86400
     + [("Z", "cZ", T0 + 20_000 + 86400, 900, 0, 86400, True, 0.1, 0.1)]
 )
 GAPS = [("trade", T0 + 10_100, T0 + 10_500, 400)]   # hour 1 of E only; under 60 min in hours 1-24 of the others
-GRADS = [("A", T0 + 100, "x1")]
+GRADS = [("A", T0 + 100, "x1"), ("A0", T0 - 86_400 + 100, "cA")]
 
 
 def _write(path, cols, rows):
