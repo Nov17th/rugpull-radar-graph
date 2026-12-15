@@ -36,10 +36,13 @@ Low-memory machines: set `DUCKDB_MEMORY_LIMIT=4GB` and `DUCKDB_THREADS=4`.
 Every step runs through `src/run_all.py` and resumes where it stopped.
 
 ```bash
-python -m src.run_all                    # pilot preset
-python -m src.run_all --preset full      # standard split
+python -m src.run_all                    # development split (10-27 Aug)
+python -m src.run_all --preset final     # final test tables (21 Sep - 6 Oct), no model, no metric
 python -m src.run_all --only features gbt_base
 ```
+
+Outputs go to `data/processed/<preset>/`. The final test set is scored once, on 22 Dec; until then its
+labels live in a separate `labels_final.parquet`. See `docs/CONVENTIONS.md` and `docs/DATA_GAPS.md`.
 
 ## Layout
 

@@ -4,20 +4,29 @@ Each step runs in its own process so memory is released when it ends. A finished
 writes a marker in data/run_state/; delete it (or use --from) to run the step again.
 Add your own steps to steps() in the pull request that adds the module.
 
+Presets (see docs/CONVENTIONS.md):
+    dev    history 10-14 Aug, train 15-20 Aug, validation 22-23 Aug, development test 24-27 Aug
+    final  history 14-20 Sep, final test 21 Sep - 6 Oct: tables only; scored once on 22 Dec
+Outputs go to data/processed/<preset>/ (PROC_OUT is set for every step).
+
 Examples:
-    python -m src.run_all                       # pilot preset
-    python -m src.run_all --preset full         # standard split
+    python -m src.run_all                       # dev preset
+    python -m src.run_all --preset final        # final test tables (no model, no metric)
     python -m src.run_all --only labels features
     python -m src.run_all --from features
 """
 import argparse
+import os
 import subprocess
 import sys
 import time
 
-from src.config import DATA, DATA_START, PILOT, ROOT, SPLITS
+from src.config import DATA, DATA_START, FINAL, ROOT, SPLITS
 
-PRESETS = {"pilot": PILOT, "full": {"data_start": DATA_START, "splits": SPLITS}}
+PRESETS = {
+    "dev": {"data_start": DATA_START, "splits": SPLITS},
+    "final": {"data_start": FINAL["data_start"], "splits": {"test": FINAL["test"]}},
+}
 STATE = DATA / "run_state"
 
 
@@ -26,20 +35,27 @@ def steps(preset: str, tag: str, seeds: list[str]) -> list[tuple[str, list[str]]
     sp = cfg["splits"]
     data_start, data_end = cfg["data_start"], sp["test"][1]
     py = [sys.executable, "-u", "-m"]
+    plan = [
+        ("data", py + ["src.data.build_tables", "--start", data_start, "--end", data_end]),
+        # Gaps over every trade file built so far -> data/processed/data_gaps.csv (read by labels)
+        ("gaps", [sys.executable, "-u", "scripts/check_data_gaps.py"]),
+        ("labels", py + ["src.data.labels", "--start", data_start, "--end", data_end]),
+        ("features", py + ["src.features.baseline_features", "--bundle"]),
+    ]
+    if preset == "final":
+        # Move the final-test labels to labels_final.parquet (after every table that needs past outcomes is built).
+        plan.append(("split_labels", [sys.executable, "-u", "scripts/split_final_labels.py", preset]))
+        return plan
     s = ["--seeds", *seeds, "--tag", tag,
          "--train", *sp["train"], "--val", *sp["val"], "--test", *sp["test"]]
-    return [
-        ("data", py + ["src.data.build_tables", "--start", data_start, "--end", data_end]),
-        ("labels", py + ["src.data.labels", "--start", data_start, "--end", data_end]),
-        ("features", py + ["src.features.baseline_features", "--t0", "second"]),
-        ("gbt_base", py + ["src.models.gbt", *s]),
-        # More steps are added by each module's pull request.
-    ]
+    plan.append(("gbt_base", py + ["src.models.gbt", *s]))
+    # More steps are added by each module's pull request.
+    return plan
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--preset", choices=list(PRESETS), default="pilot")
+    ap.add_argument("--preset", choices=list(PRESETS), default="dev")
     ap.add_argument("--tag", help="result name, defaults to the preset name")
     ap.add_argument("--seeds", nargs="+", default=["0", "1", "2"])
     ap.add_argument("--from", dest="start_from", help="rerun from this step onward")
@@ -70,7 +86,7 @@ def main() -> None:
         t0 = time.time()
         for attempt in range(1, a.retries + 1):
             try:
-                subprocess.run(cmd, cwd=ROOT, check=True)
+                subprocess.run(cmd, cwd=ROOT, check=True, env={**os.environ, "PROC_OUT": a.preset})
                 break
             except subprocess.CalledProcessError as err:
                 print(f"[{name}] failed (attempt {attempt}/{a.retries}): {err}", flush=True)
