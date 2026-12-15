@@ -55,6 +55,9 @@ def build_tokens(start: str, end: str) -> None:
                 f"{trades_src(f'ts >= {s} AND ts <= {e + LABEL_HORIZON_S + 3600}')} t "
                 f"SEMI JOIN tok USING (mint)")
     cover_end = con.execute("SELECT max(ts) FROM tr").fetchall()[0][0]
+    # Graduations after the end of the trade data are not used, so the tables do not depend on how far the
+    # graduate table reaches (and hold nothing from later periods).
+    con.execute(f"CREATE TEMP TABLE gr AS SELECT * FROM '{grads}' WHERE graduated_ts <= {cover_end}")
 
     # FEAT_BUCKETS > 1: aggregate per hash(mint) bucket and append (same result, less temporary disk on large runs)
     nb = int(os.environ.get("FEAT_BUCKETS", 1))
@@ -85,7 +88,7 @@ def build_tokens(start: str, end: str) -> None:
         SELECT t.mint,
                (sum(round(t.sol * 1e9)::HUGEINT) FILTER (WHERE t.wallet = k.creator) / 1e9)
                    / nullif((sum(round(t.sol * 1e9)::HUGEINT) / 1e9), 0) AS creator_buy_share_pre_grad
-        FROM tr t JOIN tok k USING (mint) JOIN '{grads}' g USING (mint)
+        FROM tr t JOIN tok k USING (mint) JOIN gr g USING (mint)
         WHERE t.is_buy AND t.ts <= g.graduated_ts
         GROUP BY t.mint
     """)
@@ -133,7 +136,7 @@ def build_tokens(start: str, end: str) -> None:
                    coalesce(g2.gaplate_min, 0) AS gaplate_min,
                    coalesce(g3.histgap_h, 0) AS histgap_h
             FROM tok k
-            LEFT JOIN '{grads}' g USING (mint)
+            LEFT JOIN gr g USING (mint)
             LEFT JOIN agg a USING (mint)
             LEFT JOIN selfbuy sb USING (mint)
             LEFT JOIN g1 USING (mint) LEFT JOIN g2 USING (mint) LEFT JOIN g3 USING (mint)

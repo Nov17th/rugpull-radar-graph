@@ -52,15 +52,19 @@ TRADES = (
     + [("Z", "cZ", T0 + 20_000 + 86400, 900, 0, 86400, True, 0.1, 0.1)]
 )
 GAPS = [("trade", T0 + 10_100, T0 + 10_500, 400)]   # hour 1 of E only; under 60 min in hours 1-24 of the others
-GRADS = [("A", T0 + 100, "x1"), ("A0", T0 - 86_400 + 100, "cA")]
+GRADS = [("A", T0 + 100, "x1"), ("A0", T0 - 86_400 + 100, "cA"),
+         ("C", T0 + 200_000, "w0")]   # C graduates after the end of the trade data: must be ignored
 
 
 def _write(path, cols, rows):
     pq.write_table(pa.Table.from_pylist([dict(zip(cols, r)) for r in rows]), path)
 
 
-def write_trades(path, rows):
-    _write(path, ["mint", "wallet", "ts", "slot", "tx_index", "offset_s", "is_buy", "sol", "real_sol"], rows)
+def write_trades(path, rows, hf_rows=None):
+    """hf_row = row number in the source HF file (default: position in `rows`)."""
+    hf_rows = range(len(rows)) if hf_rows is None else hf_rows
+    _write(path, ["mint", "wallet", "ts", "slot", "tx_index", "offset_s", "is_buy", "sol", "real_sol", "hf_row"],
+           [(*r, h) for r, h in zip(rows, hf_rows)])
 
 
 @pytest.fixture

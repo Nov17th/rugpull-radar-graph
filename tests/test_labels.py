@@ -56,3 +56,24 @@ def test_reproducible_with_duplicates(data):
     labels.build_tokens(START, END)
     pd.testing.assert_frame_equal(first, _tokens(out))
     assert CREATED["A"] == T0
+
+
+def test_row_order_of_built_file_does_not_matter(data):
+    """Ties in (slot, tx_index) are broken by the row in the HF source file, not the row in the built file,
+    whose order DuckDB does not preserve."""
+    from tests.conftest import TRADES, write_trades
+
+    proc, out = data
+    labels.build_tokens(START, END)
+    first = _tokens(out)
+    n = len(TRADES)
+    write_trades(proc / "trades" / "trade_a.parquet", TRADES[::-1], hf_rows=range(n - 1, -1, -1))
+    labels.build_tokens(START, END)
+    pd.testing.assert_frame_equal(first, _tokens(out))
+
+
+def test_graduation_after_data_end_ignored(data):
+    _, out = data
+    labels.build_tokens(START, END)
+    t = _tokens(out)
+    assert pd.isna(t.loc["C", "graduated_ts"]) and t.loc["A", "graduated_ts"] == T0 + 100

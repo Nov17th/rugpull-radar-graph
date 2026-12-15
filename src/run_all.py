@@ -7,7 +7,7 @@ Add your own steps to steps() in the pull request that adds the module.
 Presets (see docs/CONVENTIONS.md):
     dev    history 10-14 Aug, train 15-20 Aug, validation 22-23 Aug, development test 24-27 Aug
     final  history 14-20 Sep, final test 21 Sep - 6 Oct: tables only; scored once on 22 Dec
-Outputs go to data/processed/<preset>/ (PROC_OUT is set for every step).
+Outputs go to data/processed/<preset>/, or data/processed/$PROC_OUT/ when PROC_OUT is set.
 
 Examples:
     python -m src.run_all                       # dev preset
@@ -86,7 +86,7 @@ def main() -> None:
         t0 = time.time()
         for attempt in range(1, a.retries + 1):
             try:
-                subprocess.run(cmd, cwd=ROOT, check=True, env={**os.environ, "PROC_OUT": a.preset})
+                subprocess.run(cmd, cwd=ROOT, check=True, env={**os.environ, "PROC_OUT": os.environ.get("PROC_OUT") or a.preset})
                 break
             except subprocess.CalledProcessError as err:
                 print(f"[{name}] failed (attempt {attempt}/{a.retries}): {err}", flush=True)

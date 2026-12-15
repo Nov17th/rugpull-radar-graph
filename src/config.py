@@ -102,13 +102,17 @@ def trades_src(where: str = "") -> str:
     `where` filters before de-duplication (e.g. a ts range) to save memory. Within a group of duplicates the
     first copy by (file name, row number) is kept, so the result does not depend on DuckDB's thread count.
     src_file and src_row are kept as the last keys of trade_ord().
+
+    The row number is hf_row, the row in the HF source file (each built file keeps its source's name). The row
+    in the built file is not used: DuckDB does not keep row order when it writes in parallel. Files built before
+    hf_row existed fall back to their own row number.
     """
     path = (TRADES_DIR / "*.parquet").as_posix()
     w = f" WHERE {where}" if where else ""
     return (f"(SELECT mint, wallet, arg_min(ts, k) AS ts, slot, tx_index, arg_min(offset_s, k) AS offset_s, "
             f"is_buy, sol, arg_min(real_sol, k) AS real_sol, min(k).f AS src_file, min(k).r AS src_row "
-            f"FROM (SELECT *, {{'f': parse_filename(filename, true), 'r': file_row_number}} AS k "
-            f"FROM read_parquet('{path}', filename=true, file_row_number=true){w}) "
+            f"FROM (SELECT *, {{'f': parse_filename(filename, true), 'r': coalesce(hf_row, file_row_number)}} AS k "
+            f"FROM read_parquet('{path}', filename=true, file_row_number=true, union_by_name=true){w}) "
             f"GROUP BY mint, wallet, slot, tx_index, is_buy, sol)")
 
 

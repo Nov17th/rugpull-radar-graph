@@ -139,8 +139,9 @@ def build_trades(con, start: str, end: str) -> None:
                        epoch(t.block_time)::BIGINT - c.created_ts AS offset_s,
                        coalesce(t.is_buy, false) AS is_buy,
                        t.sol_amount / 1e9 AS sol,
-                       t.real_sol_reserves / 1e9 AS real_sol
-                FROM read_parquet('{HF_BASE}{p}') t
+                       t.real_sol_reserves / 1e9 AS real_sol,
+                       t.file_row_number AS hf_row   -- row in the HF file: last key of the trade order
+                FROM read_parquet('{HF_BASE}{p}', file_row_number=true) t
                 JOIN read_parquet('{creates}') c USING (mint)
                 WHERE epoch(t.block_time)::BIGINT - c.created_ts BETWEEN 0 AND {LABEL_HORIZON_S}
             ) TO '{tmp.as_posix()}' (FORMAT parquet)
