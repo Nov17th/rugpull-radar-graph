@@ -42,6 +42,7 @@ quiet market, not missing data.
 
 - `is_buy` is null for 48% of trades: all of them have `ix_name = 'sell'`, so a null is a sell.
 - `tx_index` is null for 152,954 trades (0.08%): the trade order puts them last.
+- Several trades can share `(slot, tx_index)` and the table has no instruction index, so ties are broken by a convention (row in the HF file). Tables built before this convention (e.g. the 10-27 Aug pilot) used the row in the built file, which is not reproducible. Against that pilot, 15 of 710,921 tokens change `last_1h` or `real_sol_now`; one changes `drained_1h` (label unchanged, 9 creator-history values follow). Labels, `exclude` and `grad_24h` are identical. Two rebuilds with different thread counts now give identical tables.
 - 11 files store `tx_index` as int64 instead of int32; DuckDB merges them.
 - No token trades on the bonding curve more than 60 s after graduation.
 - 3,325 graduated tokens have a peak of 0 in their trades, mostly mayhem tokens (see below).
