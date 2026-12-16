@@ -37,7 +37,7 @@ def files_covering(kind: str, start: datetime, end: datetime) -> list[str]:
     """Files that may hold events in [start, end)."""
     sel, prev = [], None
     for ts, p in list_files(kind):
-        if ts > start and (prev is None or prev < end):
+        if ts >= start and (prev is None or prev < end):
             sel.append(p)
         prev = ts
     return sel

@@ -5,6 +5,7 @@
 Reads creates.parquet, graduates.parquet and trades/*.parquet only. src.data.labels reads data_gaps.csv to set
 the gap columns and `exclude`. Findings are summarised in docs/DATA_GAPS.md.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -22,6 +23,9 @@ TR = f"read_parquet('{(PROC / 'trades' / '*.parquet').as_posix()}')"
 # A gap is longer than: create ~17 tokens/min, trade thousands of trades/min, graduate ~15/hour
 GAP_MIN_S = {"create": 600, "trade": 300, "graduate": 3600}
 
+sealed = os.environ.get("PIPELINE_PRESET") == "final"
+graduate_events = "" if sealed else f"UNION ALL SELECT 'graduate', graduated_ts FROM {G}"
+
 con = duckdb.connect()
 duck(con)
 q = lambda s: con.execute(s).fetchall()  # noqa: E731
@@ -34,7 +38,8 @@ def show(title, rows):
 
 
 # 1. Coverage of each table
-show("Coverage (table, first, last, rows)", q(f"""
+if not sealed:
+    show("Coverage (table, first, last, rows)", q(f"""
     SELECT 'create', to_timestamp(min(created_ts)), to_timestamp(max(created_ts)), count(*) FROM {C}
     UNION ALL SELECT 'graduate', to_timestamp(min(graduated_ts)), to_timestamp(max(graduated_ts)), count(*) FROM {G}
     UNION ALL SELECT 'trade', to_timestamp(min(ts)), to_timestamp(max(ts)), count(*) FROM {T}"""))
@@ -44,7 +49,7 @@ con.execute(f"""
 CREATE TABLE gaps AS
 WITH ev AS (
     SELECT 'create' kind, created_ts ts FROM {C}
-    UNION ALL SELECT 'graduate', graduated_ts FROM {G}
+    {graduate_events}
     UNION ALL SELECT 'trade', ts FROM {TR}
 ), d AS (SELECT DISTINCT kind, ts FROM ev),
 l AS (SELECT kind, ts AS gap_start, lead(ts) OVER (PARTITION BY kind ORDER BY ts) AS gap_end FROM d)
@@ -56,6 +61,11 @@ ORDER BY gap_start""")
 con.execute(f"COPY gaps TO '{(PROC / 'data_gaps.csv').as_posix()}' (HEADER)")
 show("Gaps (kind, start, end, minutes)", q("""
     SELECT kind, to_timestamp(gap_start), to_timestamp(gap_end), round(dur_s / 60.0, 1) FROM gaps ORDER BY gap_start"""))
+
+# The sealed pipeline only needs gaps; outcome diagnostics are for dev.
+if sealed:
+    con.close()
+    raise SystemExit(0)
 
 # 3. Graduations without a create (token created before the data starts, or create missing)
 show("Graduations without a create, by day (days with > 60 only)", q(f"""

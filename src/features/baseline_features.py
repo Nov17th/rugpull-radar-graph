@@ -61,6 +61,8 @@ def _history_tables(con) -> None:
     # Sort key ts*2+ord: the query row (ord=0) comes before events in the same second (ord=1), so same-second
     # events are not counted; a RANGE of 2*LOOKBACK_S on this key is 5 days.
     for key, alias in [("creator", "cr"), ("lower(trim(token_name))", "nm")]:
+        # Drain is observed at +3600 even if the token later graduates.
+        # The separate outcome timestamp controls when the survival label is known.
         con.execute(f"""
             CREATE TEMP TABLE ev_{alias} AS
             SELECT {key} AS k, created_ts AS ts, 0 AS ord, mint, 0 AS g, 0 AS d, 0 AS s FROM tok

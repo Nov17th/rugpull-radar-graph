@@ -85,13 +85,18 @@ def _url_list(paths: list[str]) -> str:
 def build_creates(con, refresh: bool = False) -> Path:
     out = PROC / "creates.parquet"
     if out.exists() and not refresh:
+        escaped_path = out.as_posix().replace("'", "''")
+        if not con.execute(
+            f"SELECT 1 FROM parquet_schema('{escaped_path}') WHERE name = 'virtual_sol_reserves'"
+        ).fetchone():
+            raise ValueError("creates cache lacks virtual_sol_reserves; provide a compatible cache or refresh explicitly")
         return out
     urls = _url_list([p for _, p in list_files("create")])
     t0 = time.time()
     with_retry(lambda: con.execute(f"""
         COPY (
             SELECT mint, creator, tx_signer, token_name, symbol, uri, is_mayhem_mode,
-                   epoch(block_time)::BIGINT AS created_ts, slot, tx_index
+                   epoch(block_time)::BIGINT AS created_ts, slot, tx_index, virtual_sol_reserves
             FROM read_parquet({urls})
             QUALIFY row_number() OVER (PARTITION BY mint ORDER BY slot, tx_index) = 1
         ) TO '{out.as_posix()}' (FORMAT parquet)
@@ -113,8 +118,11 @@ def build_graduates(con, refresh: bool = False) -> Path:
             QUALIFY row_number() OVER (PARTITION BY mint ORDER BY slot, tx_index) = 1
         ) TO '{out.as_posix()}' (FORMAT parquet)
     """), "graduates")
-    n = con.execute(f"SELECT count(*) FROM '{out.as_posix()}'").fetchone()[0]
-    print(f"graduates: {n:,}")
+    if os.environ.get("PIPELINE_PRESET") == "final":
+        print("Graduation input written.")
+    else:
+        n = con.execute(f"SELECT count(*) FROM '{out.as_posix()}'").fetchone()[0]
+        print(f"graduates: {n:,}")
     return out
 
 
@@ -128,6 +136,12 @@ def build_trades(con, start: str, end: str) -> None:
     for i, p in enumerate(paths, 1):
         out = TRADES_DIR / (Path(p).stem + ".parquet")
         if out.exists():
+            escaped_path = out.as_posix().replace("'", "''")
+            types = con.execute(
+                f"SELECT type FROM parquet_schema('{escaped_path}') WHERE name = 'hf_row'"
+            ).fetchall()
+            if types != [("INT64",)]:
+                raise ValueError(f"{out.name}: missing or invalid INT64 hf_row in trade cache")
             continue
         tmp = out.with_suffix(".tmp")
         t0 = time.time()

@@ -45,7 +45,7 @@ quiet market, not missing data.
 - Several trades can share `(slot, tx_index)` and the table has no instruction index, so ties are broken by a convention (row in the HF file). Tables built before this convention (e.g. the 10-27 Aug pilot) used the row in the built file, which is not reproducible. Against that pilot, 15 of 710,921 tokens change `last_1h` or `real_sol_now`; one changes `drained_1h` (label unchanged, 9 creator-history values follow). Labels, `exclude` and `grad_24h` are identical. Two rebuilds with different thread counts now give identical tables.
 - 11 files store `tx_index` as int64 instead of int32; DuckDB merges them.
 - No token trades on the bonding curve more than 60 s after graduation.
-- 3,325 graduated tokens have a peak of 0 in their trades, mostly mayhem tokens (see below).
+- The supplied Lưu trữ review (5e7101a) reports 1,519 mayhem among 3,325 graduated tokens with zero trade peak (about 46%). Acer did not remeasure that full-period result.
 
 ## 4. Measurements behind the rules
 
@@ -106,3 +106,21 @@ The HF data has no rug-pull labels; related work builds labels from rules:
 Mazorra et al., *Do not rug on me* (2022); Cernera et al., USENIX Security 2023;
 *Early Rug Pull Detection on Solana* (arXiv:2611.13342); MELT/MemeTrans (arXiv:2602.13480);
 Marino et al. (arXiv:2602.14860, graduation label); TM-RugPull (arXiv:2602.21529).
+
+
+## 9. Acer TV3 development quote audit
+
+The audit covers 710,921 distinct mints created in [2026-08-10, 2026-08-28) UTC. The creation reserve join had one row per mint and complete reserve evidence for this window. Of 16,853 mint reserves that differ from 30,000,000,000, 16,526 have trades and all their observed trades have zero amount, zero virtual reserve and zero real reserve in the SOL fields. The other 327 have no trades. The reserve rule leaves the quote currency of these 327 unidentified. The audit found no mixed zero/nonzero group on this dev source.
+
+The TV3 v1.0 exclusion adds 16,342 mints after the previous exclusions, including all 327 with no trades. It adds 10,349 mayhem and 5,993 non-mayhem mints. Before old exclusions, the affected reserve group contains 10,613 mayhem and 6,240 non-mayhem mints. Added exclusions by history/train/purge/validation/dev test are 2,833/5,758/935/1,856/4,960.
+
+In that reserve group, 368 mint labels are 0 despite at least five deduplicated trades and three distinct non-creator wallets in (3,600, 86,400] seconds. Of those, 363 pass the previous exclusions. For train, validation and dev test only, the corresponding counts are 268 and 264. The 368 have no graduation within 24 hours, no hour-one drain and a 24-hour peak below 0.1 SOL. Removing only the floor would flip all 368, including 363 that pass the previous exclusions. This is a rule sensitivity measurement. True outcomes were not independently adjudicated.
+
+The 43 local trades_t4 partitions reproduced late trade and wallet counts for all 16,526 affected mints that traded. The two source gap CSVs agreed within the dev windows after normalizing and applying the thresholds. A3 keeps the current history rule. A graduation after 24 hours can enter the creator and name history once observed, strictly before the target creation second and within the five-day event lookback, only for a non-excluded source. The label remains bounded to 24 hours. The synthetic suite checks hour 25, the same-second boundary, exclusion, the exact lookback edge and insufficient coverage.
+
+
+## 10. TV3 v1.0 — frozen on 16 December 2026
+
+The decision freezes the dev labeling rule for Web Mining on the verified 2/4-thread builds. This is a rule-derived research label. It does not establish fraud, an independently confirmed 24-hour outcome, or an error rate below 5%. See CONVENTIONS.md for A1, A2, A3 and C3 and the exact units and windows. The independent-SQL audit of processed inputs covered 710,921 mints with zero disagreements in 21 fields. The main audit cohort has 446,005 mints and 18,159 positives, using the eligible train/validation/dev-test split without an open-checkpoint filter. A validated reference is still missing for the fixed blinded set of 1,000.
+
+See [TV3 rule v1.0](TV3_RULE_v1.0.md) and the [label audit](../tools/tv3/audit/REPORT_LABEL_QUALITY_TV3.md).

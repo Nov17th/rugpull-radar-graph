@@ -36,18 +36,32 @@ import os
 import duckdb
 
 from src.config import (duck, trade_ord, trades_src, DRAIN_FRAC, DRAIN_WINDOW_S, GAP_CREATE_MIN_S,
-                        GAP_TRADE_MIN_S, GAPLATE_MAX_MIN, GAPS_CSV, LABEL_HORIZON_S, LATE_MIN_TRADES,
+                        GAP_TRADE_MIN_S, GAPLATE_MAX_MIN, GAPS_CSV, LABEL_HORIZON_S, LATE_MIN_TRADES, SPLITS,
                         LATE_MIN_WALLETS, LOOKBACK_S, OUT, PROC, SELF_GRAD_S, SURV_MIN_SOL)
 from src.data.hf_files import parse_day
 
 
-def build_tokens(start: str, end: str) -> None:
+def build_tokens(start: str, end: str, *, observed_trade_end: int | None = None) -> None:
+    """Build a label window. A verified local trade slice can supply feed coverage."""
     s, e = int(parse_day(start).timestamp()), int(parse_day(end).timestamp())
-    OUT.mkdir(parents=True, exist_ok=True)
     con = duck(duckdb.connect())
     creates = (PROC / "creates.parquet").as_posix()
     grads = (PROC / "graduates.parquet").as_posix()
 
+    create_columns = {row[0] for row in con.execute(f"DESCRIBE SELECT * FROM '{creates}'").fetchall()}
+    if os.environ.get("TV3_REQUIRE_RESERVE") == "1":
+        if "virtual_sol_reserves" not in create_columns:
+            raise ValueError("missing virtual_sol_reserves in creates cache")
+        missing = con.execute(f"""SELECT count(*) FROM '{creates}'
+            WHERE created_ts >= {s} AND created_ts < {e}
+            AND virtual_sol_reserves IS NULL""").fetchone()[0]
+        if missing:
+            raise ValueError(f"missing virtual_sol_reserves for {missing:,} tokens in label window")
+    # Legacy dev caches do not carry reserves. Leave their exclusions unchanged.
+    quote_exclusion = (
+        "coalesce(k.virtual_sol_reserves <> 30000000000, false)"
+        if "virtual_sol_reserves" in create_columns else "false"
+    )
     con.execute(f"CREATE TEMP TABLE tok AS SELECT * FROM '{creates}' "
                 f"WHERE created_ts >= {s} AND created_ts < {e}")
     # Trades only exist in the first 24 h after creation, so filter on ts before de-duplication (saves memory)
@@ -55,6 +69,14 @@ def build_tokens(start: str, end: str) -> None:
                 f"{trades_src(f'ts >= {s} AND ts <= {e + LABEL_HORIZON_S + 3600}')} t "
                 f"SEMI JOIN tok USING (mint)")
     cover_end = con.execute("SELECT max(ts) FROM tr").fetchall()[0][0]
+    if observed_trade_end is not None:
+        if not s <= observed_trade_end <= e + LABEL_HORIZON_S + 3600:
+            raise ValueError("observed trade coverage is outside the input window")
+        if cover_end is not None and observed_trade_end < cover_end:
+            raise ValueError("observed trade coverage precedes an included trade")
+        cover_end = observed_trade_end
+    if cover_end is None:
+        raise ValueError("no observed trade coverage for the label window")
     # Graduations after the end of the trade data are not used, so the tables do not depend on how far the
     # graduate table reaches (and hold nothing from later periods).
     con.execute(f"CREATE TEMP TABLE gr AS SELECT * FROM '{grads}' WHERE graduated_ts <= {cover_end}")
@@ -114,12 +136,14 @@ def build_tokens(start: str, end: str) -> None:
     late_ok = f"n_late_trades >= {LATE_MIN_TRADES} AND n_late_wallets >= {LATE_MIN_WALLETS}"
     if SURV_MIN_SOL > 0:
         late_ok += f" AND max_real_sol_24h >= {SURV_MIN_SOL}"
+    OUT.mkdir(parents=True, exist_ok=True)
     out = OUT / "tokens.parquet"
     con.execute(f"""
         COPY (
         WITH b AS (
             SELECT k.mint, k.creator, k.tx_signer, k.token_name, k.symbol, k.uri, k.is_mayhem_mode,
                    k.created_ts, k.slot, k.tx_index,
+                   {quote_exclusion} AS quote_excluded,
                    g.graduated_ts,
                    coalesce(a.n_trades_24h, 0) AS n_trades_24h,
                    coalesce(a.n_wallets_24h, 0) AS n_wallets_24h,
@@ -141,9 +165,9 @@ def build_tokens(start: str, end: str) -> None:
             LEFT JOIN selfbuy sb USING (mint)
             LEFT JOIN g1 USING (mint) LEFT JOIN g2 USING (mint) LEFT JOIN g3 USING (mint)
         )
-        SELECT *,
+        SELECT * EXCLUDE (quote_excluded),
                (grad_24h OR (NOT drained_1h AND {late_ok}))::INT AS label,
-               grad_5s OR created_ts + {LABEL_HORIZON_S} > {cover_end}
+               quote_excluded OR grad_5s OR created_ts + {LABEL_HORIZON_S} > {cover_end}
                    OR gap1h_min > 0 OR gaplate_min >= {GAPLATE_MAX_MIN} AS exclude,
                CASE WHEN drained_1h THEN last_1h_ts END AS rug_ts,
                CASE WHEN drained_1h THEN created_ts + {DRAIN_WINDOW_S} END AS drain_ts,
@@ -153,6 +177,9 @@ def build_tokens(start: str, end: str) -> None:
         FROM b
         ) TO '{out.as_posix()}' (FORMAT parquet)
     """)
+    if os.environ.get("PIPELINE_PRESET") == "final" or end > SPLITS["test"][1]:
+        print(f"tokens written -> {out}")
+        return
     r = con.execute(f"""
         SELECT count(*), sum(exclude::INT), avg(label) FILTER (WHERE NOT exclude),
                avg(grad_24h::INT) FILTER (WHERE NOT exclude), avg(drained_1h::INT) FILTER (WHERE NOT exclude),

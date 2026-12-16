@@ -1,0 +1,64 @@
+{
+  "versions": {
+    "python": "3.12.7",
+    "duckdb": "2.0.1",
+    "numpy": "2.2.5",
+    "scipy": "1.15.2"
+  },
+  "repo_sha": "ab6b5950d90f62e14b559017f588eec1eb95e0e6",
+  "window_utc": [
+    "2026-08-10",
+    "2026-08-28"
+  ],
+  "threads": 4,
+  "memory_limit": "4GB",
+  "trial_config_sha256": "e4d41bd85a6b3236fa08d343644ecf40638ee74dd818ad1554692650adf3ab30",
+  "seed": 20261216,
+  "counts": {
+    "0": {
+      "N": 427846,
+      "n": 500
+    },
+    "1": {
+      "N": 18159,
+      "n": 500
+    }
+  },
+  "status": "independent reference not validated",
+  "rule_version": "1.0",
+  "rule_frozen_date": "2026-12-16",
+  "source_manifests": [
+    "../INPUT_SHA256.json",
+    "../OUTPUT_SHA256.json"
+  ],
+  "original_scope": "verified Acer dev audit from processed Parquet",
+  "sample_status": "1000 fixed and unadjudicated, no sample identifiers distributed",
+  "distributed_tables_sha256": {
+    "tables/anomalies_by_day.csv": "a2cc540856e11b193b96e44f79758f82bd0eb1ab3190439a31c0624872b42cb9",
+    "tables/anomalies_by_mayhem.csv": "060774a3916c0e240abd99cb5e1802ce64a59077e6b2ec633820a9c2d946ddab",
+    "tables/anomalies_by_split.csv": "816f7d66130bd9eda71ac3045cb4e1e77bff9d6dca0e1f88f008b999cdca8cf3",
+    "tables/anomalies_split_day_mayhem.csv": "f1509bdb30f1c8453c82d34981a75c9bb9537d95ce2bd7f249a098210113911a",
+    "tables/anomalies_total.csv": "2f1f931a21d2c5188abc9aa52366ede43ea3354279084b4dbbd300331e946c56",
+    "tables/cohorts.csv": "f91108e0c9d38018178f3f0ef59d0cfea097236c17daf095210cfff972e33752",
+    "tables/exclusion_overlap.csv": "ec2a91fd77512bf5079ddd1178f70ccfa863b60fe84f17d6d79a58757512c0bf",
+    "tables/features_check_0.csv": "6d7feac937f86d9256d80fd122c12b91f516a38783ec66430ef0e617de675d0c",
+    "tables/features_check_30.csv": "6d7feac937f86d9256d80fd122c12b91f516a38783ec66430ef0e617de675d0c",
+    "tables/features_check_300.csv": "6d7feac937f86d9256d80fd122c12b91f516a38783ec66430ef0e617de675d0c",
+    "tables/features_check_60.csv": "6d7feac937f86d9256d80fd122c12b91f516a38783ec66430ef0e617de675d0c",
+    "tables/old_quote_summary.csv": "f8e6253193fcc9adcbf973ebf83e8bd1d6bea3247b4588d4f964a98558e09735",
+    "tables/open_0.csv": "d8b6f7733329a9e2f2002f863a23b46a1f5fdd4d848a4eab533e474f49aa72da",
+    "tables/open_30.csv": "6ae41874b6ced9befa6aaa7dc40bede2315d9759a1a5a3990074bfc62dceca21",
+    "tables/open_300.csv": "cd1bb0dc583d4add1704920e606202bcfe1f5d80b9d1dcdbee3c12124e8051cf",
+    "tables/open_60.csv": "4270cd2c703a11a13d91600ee2242b2dc77f5e5179b35cc3b9a0dac1e391d0f5",
+    "tables/rule_parity.csv": "f61478498d6c84d4590c44a339b179b315439feb41723cbabe0ac7c3b055dd3b",
+    "tables/sensitivity.csv": "196dc3fa77fbe853d2277cdb82a6cd7b3590727099ec52bf63930c642633406f"
+  },
+  "portable_audit_tools_sha256": {
+    "tools/aggregate_audit.py": "88c44930d2ed6c0c676d90100c69c8c681366274e33875c1645f5f2422ca3c26",
+    "tools/finite_bounds.py": "542eb437200da90f425a8e0d7d1169f4860a02c65c99c37f9790c1467d9b52ed",
+    "tools/raw_audit.py": "a80658170c69f1bb7b5dba9de2343ce44616ddb2976c90b4cf4b019668d76889",
+    "tools/source_checks.py": "f0366af65849d3ae9974650ba6b37df84d04fe9e5a60f33cf29edb928ad0e4a6",
+    "tools/test_finite_bounds.py": "75e894866e1af0599b069a77037916f46924ce884d91b383d9edf7d0ae58a532",
+    "tools/verify_summary.py": "80956943bf2f74df54215f2be2508ecaeceb9103b8c5f010739592e4a5c41c3b"
+  }
+}

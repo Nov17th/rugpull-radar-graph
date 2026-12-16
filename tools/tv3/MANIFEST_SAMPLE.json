@@ -1,0 +1,84 @@
+{
+  "base": "ab6b5950d90f62e14b559017f588eec1eb95e0e6",
+  "hf_revision": null,
+  "input_checksum_manifest": "INPUT_SHA256.json",
+  "quote_parts": "TV3_QUOTE_DIR/parts",
+  "eval_source": "TV3_PROCESSED/tv3check2",
+  "cache": "TV3_CACHE",
+  "output_root": "TV3_CASE/result",
+  "state": "TV3_CASE/run_state",
+  "shards": 16,
+  "threads": 2,
+  "memory_limit": "4GB",
+  "timezone": "UTC",
+  "created_ts_window": [
+    "2026-08-10",
+    "2026-08-28"
+  ],
+  "config": "A1 strict official for TV3 v1.0; A2 observed drain; A3 observed events before target; C3 first file/row; bundle",
+  "expected_rows": 710921,
+  "expected_new_exclusions": 16342,
+  "rule_version": "1.0",
+  "handoff_version": 3,
+  "rule_frozen_date": "2026-12-16",
+  "rule_document": "../../docs/TV3_RULE_v1.0.md",
+  "definition": {
+    "reserve_raw": 30000000000,
+    "drain_seconds": 3600,
+    "drain_fraction": 0.01,
+    "horizon_seconds": 86400,
+    "late_trades": 5,
+    "late_wallets": 3,
+    "sol_floor": 0.1,
+    "fast_graduation_seconds": 5,
+    "late_gap_minutes": 60,
+    "minimum_trade_gap_seconds": 300,
+    "minimum_create_gap_seconds": 600,
+    "history_seconds": 432000,
+    "checkpoints_seconds": [
+      0,
+      30,
+      60,
+      300
+    ],
+    "split_utc": {
+      "history": [
+        "2026-08-10",
+        "2026-08-15"
+      ],
+      "train": [
+        "2026-08-15",
+        "2026-08-21"
+      ],
+      "purge": [
+        "2026-08-21",
+        "2026-08-22"
+      ],
+      "val": [
+        "2026-08-22",
+        "2026-08-24"
+      ],
+      "test_dev": [
+        "2026-08-24",
+        "2026-08-28"
+      ]
+    }
+  },
+  "scope": "TV3 Web Mining dev. User froze the rule; no shared PR approval or independent truth claim.",
+  "units": {
+    "clock": "UTC epoch seconds, half-open creation split",
+    "reserves": "raw at creation, SOL after normalization",
+    "gaps": "trade in minutes; histgap_h in hours"
+  },
+  "rule_contract": {
+    "A1": "Exact creation reserve 30000000000. Strict one-to-one evidence required. Preserve creation counts; exclude nonmatching mints from train/eval and their outcomes from history.",
+    "label": "grad_24h OR (NOT drained_1h AND late non-creator trades>=5 AND distinct late non-creator wallets>=3 AND max real_sol_24h>=0.1).",
+    "drain": "At least one trade and peak real_sol>0 in [0,3600], last real_sol<=1% of peak. Late window (3600,86400].",
+    "exclude": "A1 OR graduation in first 5 s OR missing trailing coverage OR gap1h_min>0 OR gaplate_min>=60.",
+    "open_t": "No graduation at or before created_ts+t AND (real_sol_max=0 OR real_sol_now>1% of real_sol_max at t).",
+    "A2": "Observed drain at +3600 persists even if graduation happens later.",
+    "A3": "Only observed events of non-excluded source mints in [target creation-432000,target creation); graduation can be past 24 hours of source.",
+    "C3": "Deduplicate by mint,wallet,slot,tx_index,is_buy,sol; keep first by source file,hf_row."
+  },
+  "release_base_sha": "736d3123c49398c6a9d755940d99d284589bf37a"
+}

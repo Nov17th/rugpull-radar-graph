@@ -16,6 +16,9 @@ Examples:
     python -m src.run_all --from features
 """
 import argparse
+import hashlib
+import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -43,12 +46,12 @@ def steps(preset: str, tag: str, seeds: list[str]) -> list[tuple[str, list[str]]
         ("features", py + ["src.features.baseline_features", "--bundle"]),
     ]
     if preset == "final":
-        # Move the final-test labels to labels_final.parquet (after every table that needs past outcomes is built).
-        plan.append(("split_labels", [sys.executable, "-u", "scripts/split_final_labels.py", preset]))
+        # Separation is an explicit step after all feature tables exist.
         return plan
     s = ["--seeds", *seeds, "--tag", tag,
          "--train", *sp["train"], "--val", *sp["val"], "--test", *sp["test"]]
-    plan.append(("gbt_base", py + ["src.models.gbt", *s]))
+    if importlib.util.find_spec("src.models.gbt") is not None:
+        plan.append(("gbt_base", py + ["src.models.gbt", *s]))
     # More steps are added by each module's pull request.
     return plan
 
@@ -64,36 +67,46 @@ def main() -> None:
     a = ap.parse_args()
     a.tag = a.tag or a.preset
 
-    STATE.mkdir(parents=True, exist_ok=True)
+    if a.retries < 1:
+        ap.error("--retries must be at least 1")
+    output = os.environ.get("PROC_OUT") or a.preset
     plan = steps(a.preset, a.tag, a.seeds)
     names = [n for n, _ in plan]
+    if a.start_from and a.start_from not in names:
+        ap.error(f"unknown step: {a.start_from}")
+    if a.only and set(a.only) - set(names):
+        ap.error(f"unknown steps: {sorted(set(a.only) - set(names))}")
+    identity = json.dumps([a.preset, output, a.tag, a.seeds], ensure_ascii=False)
+    state = STATE / hashlib.sha256(identity.encode()).hexdigest()
+    state.mkdir(parents=True, exist_ok=True)
+    environment = {**os.environ, "PROC_OUT": output, "PIPELINE_PRESET": a.preset}
     if a.start_from:
         for n in names[names.index(a.start_from):]:
-            (STATE / f"{n}_{a.tag}.done").unlink(missing_ok=True)
+            (state / f"{n}.done").unlink(missing_ok=True)
     if a.only:
-        unknown = set(a.only) - set(names)
-        if unknown:
-            sys.exit(f"unknown steps: {sorted(unknown)}")
         plan = [next(p for p in plan if p[0] == n) for n in a.only]
 
     t_all = time.time()
     for name, cmd in plan:
-        done = STATE / f"{name}_{a.tag}.done"
+        done = state / f"{name}.done"
         if done.exists() and not a.only:
             print(f"[{name}] already done, skipping", flush=True)
             continue
+        done.unlink(missing_ok=True)
         print(f"\n===== [{name}] start {time.strftime('%H:%M:%S')} =====", flush=True)
         t0 = time.time()
         for attempt in range(1, a.retries + 1):
             try:
-                subprocess.run(cmd, cwd=ROOT, check=True, env={**os.environ, "PROC_OUT": os.environ.get("PROC_OUT") or a.preset})
+                subprocess.run(cmd, cwd=ROOT, check=True, env=environment)
                 break
             except subprocess.CalledProcessError as err:
                 print(f"[{name}] failed (attempt {attempt}/{a.retries}): {err}", flush=True)
                 if attempt == a.retries:
                     sys.exit(f"[{name}] stopped. Fix the error and run the same command to resume.")
                 time.sleep(30 * attempt)
-        done.write_text(time.strftime("%Y-%m-%d %H:%M:%S"))
+        temporary_marker = done.with_suffix(".tmp")
+        temporary_marker.write_text(time.strftime("%Y-%m-%d %H:%M:%S"))
+        temporary_marker.replace(done)
         print(f"===== [{name}] done in {(time.time() - t0) / 60:.1f} min =====", flush=True)
     print(f"\nAll steps done in {(time.time() - t_all) / 60:.1f} min", flush=True)
 
