@@ -7,48 +7,19 @@ import pytest
 
 from src import config
 from src.data import labels
-from src.data.offline_creates import enrich_creates
 from src.features import baseline_features as features
 from tests.conftest import END, START, T0
 
 
-@pytest.mark.parametrize("defect", ["missing_column", "null", "duplicate", "missing_mint", "duplicate_create", "valid"])
-def test_offline_create_reserve_join(data, defect):
-    proc, _ = data
-    creates, quote, out = (proc / name for name in ("creates.parquet","quote.parquet","enriched.parquet"))
-    rows = pq.read_table(creates).to_pylist()
-    reserve = [{"mint": row["mint"], "c_vsol": 30_000_000_000} for row in rows]
-    if defect == "missing_column":
-        reserve = [{"mint": x["mint"]} for x in reserve]
-    elif defect == "null":
-        reserve[0]["c_vsol"] = None
-    elif defect == "duplicate":
-        reserve.append(reserve[0])
-    elif defect == "missing_mint":
-        del reserve[0]
-    elif defect == "duplicate_create":
-        pq.write_table(pa.Table.from_pylist(rows+[rows[0]]), creates)
-    pq.write_table(pa.Table.from_pylist(reserve), quote)
-    with duckdb.connect() as con:
-        if defect == "valid":
-            enrich_creates(con, creates, quote, out, T0-86400, T0+86400)
-            assert pq.read_metadata(out).num_rows == len(rows)
-            with pytest.raises(FileExistsError):
-                enrich_creates(con, creates, quote, out, T0-86400, T0+86400)
-        else:
-            with pytest.raises(ValueError, match="mint|c_vsol|reserve"):
-                enrich_creates(con, creates, quote, out, T0-86400, T0+86400)
-            assert not out.exists()
-
-
 @pytest.mark.parametrize("column_present", [False, True])
-def test_strict_label_requires_reserve(data, monkeypatch, column_present):
+def test_label_requires_reserve(data, column_present):
+    """The quote rule cannot be skipped: a missing or null creation reserve stops the label step."""
     proc, out = data
+    path = proc / "creates.parquet"
+    table = pq.read_table(path).drop(["virtual_sol_reserves"])
     if column_present:
-        path = proc / "creates.parquet"
-        table = pq.read_table(path)
-        pq.write_table(table.append_column("virtual_sol_reserves", pa.nulls(len(table), pa.int64())), path)
-    monkeypatch.setenv("TV3_REQUIRE_RESERVE", "1")
+        table = table.append_column("virtual_sol_reserves", pa.nulls(len(table), pa.int64()))
+    pq.write_table(table, path)
     with pytest.raises(ValueError, match="virtual_sol_reserves"):
         labels.build_tokens(START, END)
     assert not (out / "tokens.parquet").exists()

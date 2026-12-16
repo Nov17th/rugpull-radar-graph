@@ -85,6 +85,7 @@ def test_legacy_create_cache_is_rejected_without_loading_source(data, monkeypatc
         pytest.fail("local preflight attempted to list the source")
     monkeypatch.setattr(build_tables, "list_files", fail_if_source_listed)
     path = proc / "creates.parquet"
+    pq.write_table(pq.read_table(path).drop(["virtual_sol_reserves"]), path)   # a cache built before the quote rule
     saved = path.read_bytes()
     with duckdb.connect() as con, pytest.raises(ValueError, match="virtual_sol_reserves"):
         build_tables.build_creates(con)

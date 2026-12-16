@@ -41,6 +41,9 @@ LATE_MIN_WALLETS = 3
 # not excluded). Set SURV_MIN_SOL=0 or 0.5 to report sensitivity.
 SURV_MIN_SOL = float(os.environ.get("SURV_MIN_SOL", 0.1))
 SELF_GRAD_S = 5           # tokens that graduate within 5 s are excluded
+# Virtual SOL reserve at creation (lamports) of every SOL-quoted token. Tokens quoted in another currency (USDC...)
+# have another value and zero SOL amounts in every trade, so the SOL rules cannot label them: they are excluded.
+SOL_VIRTUAL_RESERVE_0 = 30_000_000_000
 # Feature drained_now only: a sell that leaves the curve below this many SOL.
 DRAIN_SOL = 0.01
 

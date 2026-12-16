@@ -1,4 +1,4 @@
-"""Offline integration tests. Run with --runxfail to enforce pending contracts."""
+"""Offline integration tests of the pipeline steps."""
 import csv
 import importlib.util
 import runpy
@@ -15,9 +15,6 @@ from src.data import build_tables, hf_files, labels
 from src.features import baseline_features as features
 from tests.conftest import END, START, T0, write_trades
 
-
-def pending(reason):
-    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
 
 
 def test_future_graduation_cannot_rewrite_hour_two(data):
@@ -40,8 +37,8 @@ def test_future_graduation_cannot_rewrite_hour_two(data):
 
 @pytest.mark.parametrize("reserve", [
     30_000_000_000,
-    pytest.param(4_292_000_000, marks=pending("A1: non-SOL graduation counted")),
-    pytest.param(998_000_000_000, marks=pending("A1: unknown quote counted")),
+    4_292_000_000,
+    998_000_000_000,
 ])
 def test_quote_from_creation(data, reserve):
     proc, out = data
@@ -77,7 +74,6 @@ def test_trade_source_rows_and_horizon(data, monkeypatch):
         (0, 1, False), (86400, 2, True)]
 
 
-@pending("HF files end inclusively, start can equal a file timestamp")
 def test_file_ending_at_start(monkeypatch):
     start, end = map(hf_files.parse_day, (START, END))
     monkeypatch.setattr(hf_files, "list_files", lambda _: [(start, "a"), (end, "b")])
@@ -124,7 +120,6 @@ def test_split_roundtrip_and_repeat(data, monkeypatch):
     assert lab.read_bytes() == saved
 
 
-@pending("B1: dev calls missing src.models.gbt")
 def test_dev_modules_installed():
     for _, cmd in run_all.steps("dev", "dev", ["0"]):
         if "-m" in cmd:
@@ -152,7 +147,6 @@ def test_resume_same_output(runner):
     assert count > 0 and len(runner("dev_a")) == count
 
 
-@pending("B2: different outputs share markers")
 def test_resume_new_output(runner):
     runner("dev_a")
     calls = runner("dev_b")
@@ -160,13 +154,11 @@ def test_resume_new_output(runner):
         cmd for folder, cmd in calls if folder == "dev_a"]
 
 
-@pending("B5: final automatically splits before graph features")
 def test_final_tables_only(runner):
     calls = runner("final_synthetic", "--preset", "final")
     assert all("split_final_labels" not in str(cmd) and "src.models" not in str(cmd) for _, cmd in calls)
 
 
-@pending("zero attempts marks skipped work as done")
 def test_reject_zero_retries(runner):
     try:
         runner("dev_a", "--retries", "0")
@@ -176,7 +168,6 @@ def test_reject_zero_retries(runner):
         raise AssertionError("accepted --retries 0")
 
 
-@pending("final output reports outcome statistics")
 def test_final_label_log(data, monkeypatch, capsys):
     proc, out = data
     start, end = config.FINAL["data_start"], config.FINAL["test"][1]
@@ -194,7 +185,6 @@ def test_final_label_log(data, monkeypatch, capsys):
     assert not any(key in log for key in ("survive:", "graduate 24 h:", "drained hour 1:", "no trade:"))
 
 
-@pending("split modifies files before rejecting a leaked graph column")
 def test_split_preflight(data, monkeypatch):
     _, out = data
     labels.build_tokens(START, END)
@@ -215,7 +205,6 @@ def test_split_preflight(data, monkeypatch):
     assert all(p.read_bytes() == content for p, content in before.items())
 
 
-@pending("B4: resume silently accepts a legacy trade file")
 def test_legacy_trade_cache(data, monkeypatch):
     proc, _ = data
     path = proc / "trades/trade_a.parquet"

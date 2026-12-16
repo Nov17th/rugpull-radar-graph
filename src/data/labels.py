@@ -36,7 +36,7 @@ import os
 import duckdb
 
 from src.config import (duck, trade_ord, trades_src, DRAIN_FRAC, DRAIN_WINDOW_S, GAP_CREATE_MIN_S,
-                        GAP_TRADE_MIN_S, GAPLATE_MAX_MIN, GAPS_CSV, LABEL_HORIZON_S, LATE_MIN_TRADES, SPLITS,
+                        GAP_TRADE_MIN_S, GAPLATE_MAX_MIN, GAPS_CSV, LABEL_HORIZON_S, LATE_MIN_TRADES, SOL_VIRTUAL_RESERVE_0, SPLITS,
                         LATE_MIN_WALLETS, LOOKBACK_S, OUT, PROC, SELF_GRAD_S, SURV_MIN_SOL)
 from src.data.hf_files import parse_day
 
@@ -48,20 +48,16 @@ def build_tokens(start: str, end: str, *, observed_trade_end: int | None = None)
     creates = (PROC / "creates.parquet").as_posix()
     grads = (PROC / "graduates.parquet").as_posix()
 
+    # Tokens quoted in another currency than SOL are excluded (see docs/CONVENTIONS.md). They are recognised by the
+    # virtual SOL reserve at creation, so creates.parquet must carry it for every token in the window.
     create_columns = {row[0] for row in con.execute(f"DESCRIBE SELECT * FROM '{creates}'").fetchall()}
-    if os.environ.get("TV3_REQUIRE_RESERVE") == "1":
-        if "virtual_sol_reserves" not in create_columns:
-            raise ValueError("missing virtual_sol_reserves in creates cache")
-        missing = con.execute(f"""SELECT count(*) FROM '{creates}'
-            WHERE created_ts >= {s} AND created_ts < {e}
-            AND virtual_sol_reserves IS NULL""").fetchone()[0]
-        if missing:
-            raise ValueError(f"missing virtual_sol_reserves for {missing:,} tokens in label window")
-    # Legacy dev caches do not carry reserves. Leave their exclusions unchanged.
-    quote_exclusion = (
-        "coalesce(k.virtual_sol_reserves <> 30000000000, false)"
-        if "virtual_sol_reserves" in create_columns else "false"
-    )
+    if "virtual_sol_reserves" not in create_columns:
+        raise ValueError("creates.parquet lacks virtual_sol_reserves: rebuild it with build_tables --refresh")
+    missing = con.execute(f"""SELECT count(*) FROM '{creates}'
+        WHERE created_ts >= {s} AND created_ts < {e} AND virtual_sol_reserves IS NULL""").fetchone()[0]
+    if missing:
+        raise ValueError(f"virtual_sol_reserves is null for {missing:,} tokens in the label window")
+    quote_exclusion = f"k.virtual_sol_reserves <> {SOL_VIRTUAL_RESERVE_0}"
     con.execute(f"CREATE TEMP TABLE tok AS SELECT * FROM '{creates}' "
                 f"WHERE created_ts >= {s} AND created_ts < {e}")
     # Trades only exist in the first 24 h after creation, so filter on ts before de-duplication (saves memory)

@@ -73,8 +73,9 @@ def data(tmp_path, monkeypatch):
     (proc / "trades").mkdir(parents=True)
     _write(proc / "creates.parquet",
            ["mint", "creator", "tx_signer", "token_name", "symbol", "uri", "is_mayhem_mode", "created_ts", "slot",
-            "tx_index"],
-           [(m, c, c, f"name{m}", m, "ipfs://x", False, CREATED[m], 1, i) for i, (m, c) in enumerate(TOKENS.items())])
+            "tx_index", "virtual_sol_reserves"],
+           [(m, c, c, f"name{m}", m, "ipfs://x", False, CREATED[m], 1, i, 30_000_000_000)
+            for i, (m, c) in enumerate(TOKENS.items())])
     _write(proc / "graduates.parquet", ["mint", "graduated_ts", "triggered_by"], GRADS)
     write_trades(proc / "trades" / "trade_a.parquet", TRADES)
     duckdb.connect().execute(
