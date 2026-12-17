@@ -51,7 +51,11 @@ def steps(preset: str, tag: str, seeds: list[str]) -> list[tuple[str, list[str]]
     s = ["--seeds", *seeds, "--tag", tag,
          "--train", *sp["train"], "--val", *sp["val"], "--test", *sp["test"]]
     if importlib.util.find_spec("src.models.gbt") is not None:
-        plan.append(("gbt_base", py + ["src.models.gbt", *s]))
+        plan += [
+            ("rule", py + ["src.models.rule", "--tag", tag]),
+            ("gbt_base", py + ["src.models.gbt", *s]),
+            ("evaluate_base", py + ["src.evaluate", "--tag", tag, "--models", "rule_floor", "gbt_baseline"]),
+        ]
     # More steps are added by each module's pull request.
     return plan
 

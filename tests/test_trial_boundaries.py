@@ -50,7 +50,7 @@ def test_runner_resumes_from_failed_step(tmp_path, monkeypatch):
     assert {p.name for p in tmp_path.rglob("*.done")} == {"data.done"}
     run_all.main()
     assert calls[1] == calls[2] and calls.count(calls[0]) == 1
-    assert len(list(tmp_path.rglob("*.done"))) == 4
+    assert len(list(tmp_path.rglob("*.done"))) == len(run_all.steps("dev", "dev", ["0", "1", "2"]))
 
 
 def test_split_resumes_after_first_publication(data, monkeypatch):
