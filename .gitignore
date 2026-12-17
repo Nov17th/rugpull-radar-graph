@@ -1,6 +1,7 @@
 # Data and run artifacts (never commit)
 /data/
 experiments/preds/
+experiments/models/
 experiments/*/cache/
 *.parquet
 *.duckdb
