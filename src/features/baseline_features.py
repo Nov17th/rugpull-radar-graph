@@ -4,7 +4,8 @@ Only information available before created_ts + t is used:
 - Creator: tokens created in the previous 5 days / 24 h / 1 h, time since the previous token, and how many of
   the creator's earlier tokens graduated / were drained / survived, counting only outcomes known before this
   token was created. The window is a fixed 5 days (LOOKBACK_S) so that early train days and test days share
-  the same definition.
+  the same definition. cr_prev_drain_rate = drained / cr_prev_resolved over the creator's non-excluded tokens
+  created in those 5 days but more than 24 h before, whose outcome is therefore known (NULL if none).
 - Content: tokens with the same name / symbol in the previous 24 h and their outcomes, name length, IPFS uri,
   mayhem mode, hour of day.
 - Behaviour up to t: trades, wallets, SOL bought and sold, whether the creator sold, current curve...
@@ -26,7 +27,8 @@ import os
 
 import duckdb
 
-from src.config import duck, trade_ord, trades_src, CHECKPOINTS, DRAIN_SOL, LOOKBACK_S, OPEN_MIN_FRAC, OUT, PROC
+from src.config import (duck, trade_ord, trades_src, CHECKPOINTS, DRAIN_SOL, LABEL_HORIZON_S, LOOKBACK_S,
+                        OPEN_MIN_FRAC, OUT, PROC)
 
 ID_COLS = ["mint", "creator", "created_ts", "label", "exclude", "is_new_creator", "outcome_ts", "open_t"]
 
@@ -54,6 +56,23 @@ def _history_tables(con) -> None:
                               RANGE BETWEEN 86400 PRECEDING AND CURRENT ROW) - 1 AS sym_dup_24h
         FROM '{creates}'
         WINDOW w AS (PARTITION BY creator ORDER BY created_ts, slot, tx_index)
+    """)
+
+    # Creator drain rate over resolved tokens only. A drain is known at +3600 but survival only at +86400, so a
+    # rate over every recent token would count recent drains and miss recent survivals. Only the creator's
+    # non-excluded tokens created in the 5 days before, and more than LABEL_HORIZON_S before, count: every such
+    # token has outcome_ts <= created_ts + LABEL_HORIZON_S, strictly before the query token's creation.
+    con.execute(f"""
+        CREATE TEMP TABLE cr_rate AS
+        SELECT mint, cr_prev_resolved,
+               cr_prev_resolved_drain / nullif(cr_prev_resolved, 0) AS cr_prev_drain_rate
+        FROM (SELECT mint,
+                     coalesce(sum(CASE WHEN NOT exclude THEN 1 ELSE 0 END) OVER w, 0) AS cr_prev_resolved,
+                     coalesce(sum(CASE WHEN NOT exclude AND drain_ts IS NOT NULL THEN 1 ELSE 0 END) OVER w, 0)
+                         AS cr_prev_resolved_drain
+              FROM tok
+              WINDOW w AS (PARTITION BY creator ORDER BY created_ts
+                           RANGE BETWEEN {LOOKBACK_S} PRECEDING AND {LABEL_HORIZON_S + 1} PRECEDING))
     """)
 
     # Outcomes of other tokens, counting only events in the 5 days BEFORE the token was created.
@@ -139,7 +158,7 @@ def build_features(checkpoints: list[int], bundle: bool = False) -> None:
                    (cr.cr_prev_5d = 0)::INT AS is_new_creator,
                    cr.cr_prev_5d, cr.cr_prev_24h, cr.cr_prev_1h, cr.cr_gap_s,
                    hc.cr_prev_grad, hc.cr_prev_drain, hc.cr_prev_surv,
-                   hc.cr_prev_drain / nullif(cr.cr_prev_5d, 0) AS cr_prev_drain_rate,
+                   rt.cr_prev_resolved, rt.cr_prev_drain_rate,
                    cr.name_dup_24h, cr.sym_dup_24h,
                    hn.nm_prev_grad, hn.nm_prev_drain, hn.nm_prev_surv,
                    length(k.token_name) AS name_len, length(k.symbol) AS sym_len,
@@ -162,6 +181,7 @@ def build_features(checkpoints: list[int], bundle: bool = False) -> None:
             FROM tok k
             JOIN cr USING (mint)
             LEFT JOIN h_cr hc USING (mint)
+            LEFT JOIN cr_rate rt USING (mint)
             LEFT JOIN h_nm hn USING (mint)
             LEFT JOIN beh b USING (mint)
             ) TO '{out.as_posix()}' (FORMAT parquet)
