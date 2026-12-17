@@ -34,7 +34,7 @@ Per model, checkpoint and subset (all tokens, new creators, non-mayhem, mayhem),
   are not favoured by row order.
 
 Per pair `model:reference`: differences of PR-AUC and ROC-AUC with 95% intervals from a paired bootstrap over
-1-hour blocks (B = 1000), one-sided p-values with Holm correction over the four checkpoints (separately for all
+1-hour blocks (B = 1000), two-sided p-values (twice the smaller bootstrap tail, consistent with the 95% interval) with Holm correction over the four checkpoints (separately for all
 tokens and for new creators), robustness subsets (non-mayhem, tokens with trades, no suspected
 self-graduation), and the PR-AUC difference per week and per day.
 
@@ -47,8 +47,17 @@ self-graduation), and the PR-AUC difference per week and per day.
   then refitted on 15-20 Aug with that number of iterations (`--es last_day_refit`, default). On the pilot
   development test set this matches the former random 10% split (PR-AUC differences within ±0.002, every 95%
   interval contains 0), while keeping the early-stopping day out of the fitted rows (`--es last_day`) loses
-  0.003-0.007 PR-AUC at 0-60 s. With this choice the seeds give (almost) the same model, because the random split was
-  the only source of randomness of the learner on these data sizes.
+  0.003-0.007 PR-AUC at 0-60 s.
+- What the seed changes. With a fixed early-stopping day, the only random step left in the learner is the sample
+  of 200,000 rows used to place the bin edges (sklearn's binning subsample), taken only when a fit has more rows.
+  On the pilot tables the early-stopping fits have 82-182 k rows, so the number of iterations is the same for
+  every seed; the refit has 221 k rows at 0 s and 100-182 k rows at 30-300 s, so the three seeds give identical
+  models at 30-300 s and models that differ only by their bin edges at 0 s. Larger tables can cross 200 k rows
+  at other checkpoints. The scores of the seeds are still averaged, but the spread over seeds is not an
+  uncertainty estimate and is not reported: uncertainty comes from the block bootstrap of the evaluation.
+  Adding randomness on purpose (`max_features` 0.8 or 0.5, checked on validation only) changed validation
+  PR-AUC by -0.001 to +0.004 depending on the checkpoint, below the noise of the validation set, so the grid
+  is unchanged.
 - `drained_now` is not used; `real_sol_frac = real_sol_now / real_sol_max` replaces it.
 
 ## Development runs

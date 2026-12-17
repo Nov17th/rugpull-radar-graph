@@ -6,7 +6,7 @@ import pytest
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from src.eval import metrics, recall_at_precision, top_precision, top_precision_per_day
-from src.evaluate import Ranked, holm, paired_bootstrap
+from src.evaluate import Ranked, holm, paired_bootstrap, two_sided_p
 from src.lock import require_unlock, touches_final
 from src.data.hf_files import parse_day
 
@@ -51,7 +51,22 @@ def test_bootstrap_equals_resampling_rows():
     assert got["B"] == len(deltas)
     assert got["ci_low"] == pytest.approx(np.percentile(deltas, 2.5), abs=1e-12)
     assert got["ci_high"] == pytest.approx(np.percentile(deltas, 97.5), abs=1e-12)
-    assert got["p_le_0"] == pytest.approx(np.mean(np.array(deltas) <= 0))
+    assert got["share_le_0"] == pytest.approx(np.mean(np.array(deltas) <= 0))
+
+
+def test_two_sided_p_matches_the_95_interval():
+    """p < 0.05 exactly when the percentile 95% interval excludes 0 (with B large enough for the +1 to vanish)."""
+    rng = np.random.default_rng(5)
+    for shift in np.linspace(-0.004, 0.004, 41):
+        d = rng.normal(shift, 0.0015, 4000)
+        lo, hi = np.percentile(d, [2.5, 97.5])
+        excludes = lo > 0 or hi < 0
+        p = two_sided_p(d)
+        if abs(min((d <= 0).mean(), (d >= 0).mean()) - 0.025) > 0.002:   # skip the boundary itself
+            assert (p < 0.05) == excludes
+    # the case raised in review: interval [-0.0001, +0.0033] contains 0, so p must not be below 0.05
+    d = np.r_[np.full(36, -0.0005), np.linspace(0.0001, 0.004, 964)]
+    assert np.percentile(d, 2.5) < 0 and two_sided_p(d) >= 0.05
 
 
 def test_top_precision_counts_ties_fractionally():

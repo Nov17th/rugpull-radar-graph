@@ -239,7 +239,8 @@ def main() -> None:
     out = EXPERIMENTS / f"{name}_{a.tag}.json"
     out.write_text(json.dumps({"splits": splits, "results": results}, indent=2, ensure_ascii=False))
     f = lambda x: f"{x[0]:.3f} ± {x[1]:.3f}"
-    print(f"\n{name} ({a.tag}), mean ± sd over {len(a.seeds)} seeds, early stopping: {a.es}")
+    print(f"\n{name} ({a.tag}), mean ± sd over {len(a.seeds)} seeds (a check, not an uncertainty: see "
+          f"docs/EVALUATION.md), early stopping: {a.es}")
     print(f"{'t':>5} | {'val PR-AUC':>13} | {'test PR-AUC':>13} | {'test MCC':>13} | {'new cr. PR-AUC':>14} | base")
     for r in results:
         s = r["summary"]

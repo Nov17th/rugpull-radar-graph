@@ -6,8 +6,9 @@ For each checkpoint it writes experiments/eval_<tag><suffix>.md and .json with:
    creators, non-mayhem and mayhem tokens.
 2. The same per week of the evaluated range.
 3. Pairs model:reference: paired bootstrap over 1-hour blocks (tokens created in the same hour are not
-   independent, so whole hours are resampled) of the PR-AUC and ROC-AUC differences, 95% intervals, one-sided
-   p = (#{delta <= 0} + 1) / (B + 1) with Holm correction over the checkpoints, robustness subsets, and the
+   independent, so whole hours are resampled) of the PR-AUC and ROC-AUC differences, 95% intervals, two-sided
+   p = min(1, 2 min(#{delta <= 0} + 1, #{delta >= 0} + 1) / (B + 1)) with Holm correction over the checkpoints
+   (p < 0.05 matches a 95% interval that excludes 0), robustness subsets, and the
    difference per day and per week.
 
 Every model is evaluated on the same tokens: non-excluded and open at t (open_t from features_<t>s.parquet,
@@ -98,13 +99,22 @@ def paired_bootstrap(y, s_base, s_new, block, B: int, rng, with_roc: bool = Fals
             rdeltas.append(rn.roc(w) - rb.roc(w))
     d = np.array(deltas)
     if not len(d):
-        return {**out, "ci_low": NAN, "ci_high": NAN, "p_le_0": NAN, "p_one": NAN, "B": 0}
+        return {**out, "ci_low": NAN, "ci_high": NAN, "share_le_0": NAN, "p_two": NAN, "B": 0}
     out.update(ci_low=float(np.nanpercentile(d, 2.5)), ci_high=float(np.nanpercentile(d, 97.5)),
-               p_le_0=float((d <= 0).mean()), p_one=float(((d <= 0).sum() + 1) / (len(d) + 1)), B=int(len(d)))
+               share_le_0=float((d <= 0).mean()), p_two=two_sided_p(d), B=int(len(d)))
     if with_roc:
         r = np.array(rdeltas)
         out.update(roc_ci_low=float(np.nanpercentile(r, 2.5)), roc_ci_high=float(np.nanpercentile(r, 97.5)))
     return out
+
+
+def two_sided_p(d: np.ndarray) -> float:
+    """Two-sided bootstrap p for "no difference": twice the smaller tail, +1 in each count (never 0).
+
+    It agrees with the percentile 95% interval: p < 0.05 when fewer than 2.5% of the samples fall on one side
+    of 0, which is when the interval excludes 0."""
+    lo, hi = (d <= 0).sum() + 1, (d >= 0).sum() + 1
+    return float(min(1.0, 2 * min(lo, hi) / (len(d) + 1)))
 
 
 def holm(p: list[float]) -> list[float]:
@@ -243,7 +253,7 @@ def pair_tables(pairs: list[tuple[str, str]], tag: str, checkpoints: list[int], 
     for new_name, base_name in pairs:
         k = f"{new_name}~{base_name}"
         lines += [f"## {new_name} vs {base_name}", "",
-                  "| t | subset | n | positive rate | PR-AUC ref. | PR-AUC model | Δ | 95% CI | p(Δ≤0) "
+                  "| t | subset | n | positive rate | PR-AUC ref. | PR-AUC model | Δ | 95% CI | p (two-sided) "
                   "| ROC ref. | ROC model | Δ ROC | 95% CI ROC |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         per_day, per_week = [], []
         for t in checkpoints:
@@ -265,7 +275,7 @@ def pair_tables(pairs: list[tuple[str, str]], tag: str, checkpoints: list[int], 
                 roc_ci = f"[{row['roc_ci_low']:+.4f}, {row['roc_ci_high']:+.4f}]" if "roc_ci_low" in row else "–"
                 lines.append(f"| {t} s | {name} | {row['n']:,} | {row['pos_rate']:.3f} | {fmt(row['ap_base'])} | "
                              f"{fmt(row['ap_new'])} | {row['delta']:+.4f} | [{row['ci_low']:+.4f}, {row['ci_high']:+.4f}] "
-                             f"| {fmt(row['p_le_0'])} | {fmt(row['roc_base'], 4)} | {fmt(row['roc_new'], 4)} | "
+                             f"| {fmt(row['p_two'], 4)} | {fmt(row['roc_base'], 4)} | {fmt(row['roc_new'], 4)} | "
                              f"{row['roc_delta']:+.4f} | {roc_ci} |")
             for unit, key, store in (("day", pd.to_datetime(df.created_ts, unit="s").dt.strftime("%d/%m"), per_day),
                                      ("week", week_of(df.created_ts), per_week)):
@@ -274,13 +284,13 @@ def pair_tables(pairs: list[tuple[str, str]], tag: str, checkpoints: list[int], 
                     a0, a1 = Ranked(y, d.score_base.to_numpy()).ap(), Ranked(y, d.score_new.to_numpy()).ap()
                     store.append((t, g, len(d), a0, a1))
                     res[f"{k}|{t}|{unit} {g}"] = {"n": len(d), "ap_base": a0, "ap_new": a1}
-        lines += ["", f"Holm adjustment (one-sided p, Δ PR-AUC ≤ 0, over {len(checkpoints)} checkpoints):", "",
-                  "| subset | t | one-sided p | Holm p |", "|---|---|---|---|"]
+        lines += ["", f"Holm adjustment (two-sided p of Δ PR-AUC, over {len(checkpoints)} checkpoints):", "",
+                  "| subset | t | p (two-sided) | Holm p |", "|---|---|---|---|"]
         for grp in CI_ROC:
             keys = [f"{k}|{t}|{grp}" for t in checkpoints if f"{k}|{t}|{grp}" in res]
-            for key, padj in zip(keys, holm([res[x]["p_one"] for x in keys])):
+            for key, padj in zip(keys, holm([res[x]["p_two"] for x in keys])):
                 res[key]["p_holm"] = padj
-                lines.append(f"| {grp} | {key.split('|')[1]} s | {res[key]['p_one']:.4f} | {padj:.4f} |")
+                lines.append(f"| {grp} | {key.split('|')[1]} s | {res[key]['p_two']:.4f} | {padj:.4f} |")
         for unit, rows in (("week", per_week), ("day", per_day)):
             lines += ["", f"PR-AUC per {unit} ({new_name} vs {base_name}):", "",
                       f"| t | {unit} | n | reference | model | Δ |", "|---|---|---|---|---|---|"]
@@ -298,7 +308,9 @@ def evaluate(tag: str, models: list[str], pairs: list[tuple[str, str]], B: int, 
             "validation. P@100/day = precision among the 100 highest survival scores of each day (mean over days); "
             "R@P50 = recall at precision ≥ 0.5.",
             f"Pairs: paired bootstrap over 1-hour blocks, B = {B}. Δ = metric(model) − metric(reference). "
-            "One-sided p = (#{Δ ≤ 0} + 1)/(B + 1), Holm-adjusted over the checkpoints, separately for all tokens "
+            "Two-sided p = min(1, 2·min(#{Δ ≤ 0} + 1, #{Δ ≥ 0} + 1)/(B + 1)), consistent with the 95% interval "
+            "(p < 0.05 exactly when the interval excludes 0, up to the +1), Holm-adjusted over the checkpoints, "
+            "separately for all tokens "
             "(main comparison) and new creators.", ""]
     res_m, lines_m = main_tables(models, tag, checkpoints, ctx)
     res_p, lines_p = pair_tables(pairs, tag, checkpoints, ctx, B)
