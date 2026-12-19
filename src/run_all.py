@@ -56,6 +56,14 @@ def steps(preset: str, tag: str, seeds: list[str]) -> list[tuple[str, list[str]]
             ("gbt_base", py + ["src.models.gbt", *s]),
             ("evaluate_base", py + ["src.evaluate", "--tag", tag, "--models", "rule_floor", "gbt_baseline"]),
         ]
+        # XGB-Graph: token-token graph, then GBT on own + neighbor-aggregated features
+        plan += [
+            ("token_graph", py + ["src.graph.token_graph"]),
+            ("xgb_graph", py + ["src.models.xgb_graph", *s]),
+            ("xgb_graph_lbl", py + ["src.models.xgb_graph", "--label-feats", *s]),
+            ("evaluate_xgb_graph", py + ["src.evaluate", "--tag", tag, "--suffix", "_xgb_graph",
+                                        "--pairs", "xgb_graph:gbt_baseline", "xgb_graph_lbl:gbt_baseline"]),
+        ]
     # More steps are added by each module's pull request.
     return plan
 
