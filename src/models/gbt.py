@@ -13,11 +13,15 @@ Rules (docs/CONVENTIONS.md):
   fewer), --es random the former random 10% of the train rows;
 - the feature drained_now (old 0.01 SOL rule) is replaced by real_sol_frac = real_sol_now / real_sol_max
   (NaN when the curve has no trade yet);
-- the final test set is locked (src/lock.py): scoring it needs --unlock-test, from 22 Dec.
+- the final test set is locked (src/lock.py): scoring it needs --unlock-test, from 22 Dec;
+- history columns come in two versions for tokens drained in hour 1 that still graduate within 24 h
+  (docs/CONVENTIONS.md, "Ambiguous outcome"). --amb drop (default) uses the default columns and removes the
+  *_ambgood ones; --amb good puts the *_ambgood values under the default names. A model never sees both.
 
 Examples:
     PROC_OUT=dev python -m src.models.gbt --tag dev                     # splits from src/config.py
     PROC_OUT=dev python -m src.models.gbt --tag dev --graph 1 --graph-suffix _v3
+    PROC_OUT=dev python -m src.models.gbt --tag dev --amb good           # -> gbt_baseline_ambgood_dev
     PROC_OUT=final python -m src.models.gbt --load gbt_baseline_dev --tag final --unlock-test
 """
 import argparse
@@ -45,17 +49,32 @@ GRID = {"learning_rate": [0.05, 0.1], "max_leaf_nodes": [15, 31], "l2_regulariza
 MAX_ITER, N_ITER_NO_CHANGE = 400, 30
 MODELS_DIR = EXPERIMENTS / "models"
 DROP_FEATURES = ["drained_now"]
+# Treatment of ambiguous tokens in history columns: "drop" (default) or "good". Set by --amb; saved with the models.
+AMB_MODES = ("drop", "good")
+AMB = "drop"
+AMB_SUFFIX = "_ambgood"
+
+
+def amb_view(df: pd.DataFrame, amb: str) -> pd.DataFrame:
+    """Keep one version of the history columns: the default ones (drop) or the *_ambgood ones renamed (good)."""
+    if amb not in AMB_MODES:
+        raise ValueError(f"amb must be one of {AMB_MODES}, not {amb!r}")
+    alt = [c for c in df.columns if c.endswith(AMB_SUFFIX)]
+    if amb == "drop":
+        return df.drop(columns=alt)
+    return df.assign(**{c.removesuffix(AMB_SUFFIX): df[c] for c in alt}).drop(columns=alt)
 
 
 def day_range(rng: tuple[str, str]) -> tuple[float, float]:
     return parse_day(rng[0]).timestamp(), parse_day(rng[1]).timestamp()
 
 
-def prepare(df: pd.DataFrame) -> pd.DataFrame:
+def prepare(df: pd.DataFrame, amb: str | None = None) -> pd.DataFrame:
     """Keep non-excluded open tokens and apply the shared feature changes. Safe to call twice."""
     if "open_t" not in df:
         raise ValueError("features have no open_t column: rebuild them with src.features.baseline_features")
     df = df[~df.exclude.astype(bool) & (df.open_t == 1)].drop(columns=DROP_FEATURES, errors="ignore")
+    df = amb_view(df, amb or AMB)
     if {"real_sol_now", "real_sol_max"} <= set(df.columns) and "real_sol_frac" not in df:
         df = df.assign(real_sol_frac=df.real_sol_now / df.real_sol_max.where(df.real_sol_max > 0))
     return df.reset_index(drop=True)
@@ -158,7 +177,7 @@ def fit_report(df: pd.DataFrame, t: int, splits: dict, seeds=(0, 1, 2), preds_na
                      "val": report(parts["val"], sc, thr), "test": report(parts["test"], sc, thr)})
         if mdir:
             joblib.dump({"model": m, "cols": cols, "params": params, "thr": thr, "seed": seed, "t": t, "es": es,
-                         "splits": splits}, mdir / f"{t}s_s{seed}.joblib")
+                         "splits": splits, "amb": AMB}, mdir / f"{t}s_s{seed}.joblib")
 
     def agg(split_name, grp, key):
         v = [r[split_name][grp][key] for r in runs]
@@ -170,7 +189,7 @@ def fit_report(df: pd.DataFrame, t: int, splits: dict, seeds=(0, 1, 2), preds_na
              for k, v in {**parts, "train_fit": fit, "train_stop": stop if stop is not None else fit.iloc[0:0]}.items()}
     if preds_name:
         preds.write(pd.concat([parts[k].assign(split=k) for k in ("val", "test")], ignore_index=True), preds_name, t)
-    return {"checkpoint_s": t, "features": cols, "es": es, "sizes": sizes, "summary": summary, "runs": runs}
+    return {"checkpoint_s": t, "features": cols, "es": es, "amb": AMB, "sizes": sizes, "summary": summary, "runs": runs}
 
 
 def score_saved(t: int, load_name: str, out_name: str, score_range: tuple[str, str], unlock: bool,
@@ -182,6 +201,8 @@ def score_saved(t: int, load_name: str, out_name: str, score_range: tuple[str, s
     val = preds.read(load_name, t)
     if not files or val is None:
         sys.exit(f"no saved models or preds for {load_name} at {t}s: train it first")
+    global AMB
+    AMB = joblib.load(files[0]).get("amb", "drop")   # score with the same history columns as in training
     df = load_table(t, **table_kw)
     df = df[(df.created_ts >= lo) & (df.created_ts < hi)].reset_index(drop=True)
     for f in files:
@@ -216,9 +237,13 @@ def main() -> None:
                     help="score mode: creation range to score (default: final test set)")
     ap.add_argument("--split-name", default="final", help="score mode: value of the split column")
     ap.add_argument("--unlock-test", action="store_true", help="allow the final test set (from 22 Dec only)")
+    ap.add_argument("--amb", choices=AMB_MODES, default="drop",
+                    help="ambiguous tokens in history columns: drop (default) or count as good (train mode)")
     a = ap.parse_args()
+    global AMB
+    AMB = a.amb
     name = a.name or ((f"gbt_graph_k{a.graph}{a.graph_suffix}" if a.graph else "gbt_baseline")
-                      + "".join(EXTRA[e] for e in a.extra))
+                      + "".join(EXTRA[e] for e in a.extra) + (AMB_SUFFIX if a.amb == "good" else ""))
     table_kw = {"graph_k": a.graph, "restrict_k": a.restrict, "graph_suffix": a.graph_suffix, "extra": a.extra}
 
     if a.load:

@@ -29,9 +29,15 @@ def test_drain_and_graduation_visibility_at_both_boundaries(data):
     labels.build_tokens(START, END)
     features.build_features([0])
     result = {r["mint"]: r for r in pq.read_table(out / "features_0s.parquet").to_pylist()}
+    # G is drained in hour 1 and graduates within 24 h: ambiguous once graduation + drain are both known.
+    # Default columns then take back the drain (no good, no bad outcome); *_ambgood count it as a survivor.
     assert [(result[f"target{i}"][k]) for i in range(6)
             for k in ("cr_prev_drain", "cr_prev_grad", "cr_prev_surv")] == [
-        0,0,0, 0,0,0, 1,0,0, 1,0,0, 1,0,0, 1,1,1
+        0,0,0, 0,0,0, 1,0,0, 1,0,0, 1,0,0, 0,0,0
+    ]
+    assert [(result[f"target{i}"][k]) for i in range(6)
+            for k in ("cr_prev_grad_ambgood", "cr_prev_surv_ambgood")] == [
+        0,0, 0,0, 0,0, 0,0, 0,0, 1,1
     ]
 
 
