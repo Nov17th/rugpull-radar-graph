@@ -12,7 +12,7 @@ def load_nodes(t: int, splits: dict, restrict_k: int | None = None):
     train/val/test node indices).
 
     df holds every token (tokens outside the scored range stay as context). Scored set: tokens still open at
-    checkpoint t (open_t = 1), not excluded, with a label. restrict_k: also keep only tokens that have
+    checkpoint t (open_t = 1), not excluded, with a label (when the table has labels). restrict_k: also keep only tokens that have
     graph_feats_<t>s_k{restrict_k}, like `python -m src.models.gbt --restrict`.
     """
     g = np.load(OUT / f"token_graph_{t}s.npz", allow_pickle=True)
@@ -24,7 +24,9 @@ def load_nodes(t: int, splits: dict, restrict_k: int | None = None):
     if {"real_sol_now", "real_sol_max"} <= set(df.columns) and "real_sol_frac" not in df:
         df["real_sol_frac"] = df.real_sol_now / df.real_sol_max.where(df.real_sol_max > 0)
     cols = feature_cols(df)
-    df["in_eval"] = (df.exclude == False) & df.label.notna() & (df.open_t == 1)  # noqa: E712
+    df["in_eval"] = (df.exclude == False) & (df.open_t == 1)  # noqa: E712
+    if "label" in df:  # the final test tables have no label
+        df["in_eval"] &= df.label.notna()
     if restrict_k:
         keep = set(pd.read_parquet(OUT / f"graph_feats_{t}s_k{restrict_k}.parquet", columns=["mint"]).mint)
         df["in_eval"] &= df.mint.isin(keep)
@@ -37,10 +39,14 @@ def load_nodes(t: int, splits: dict, restrict_k: int | None = None):
     return df, cols, P.tocsr(), A, parts
 
 
-def transform(X: np.ndarray, train_idx: np.ndarray) -> np.ndarray:
-    """sign·log1p|x|, then standardize on train; NaN -> 0 (the train mean)."""
+def scale_stats(X: np.ndarray, train_idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Mean and standard deviation of sign·log1p|x| on the train rows, saved with the model for scoring."""
+    X = np.sign(X[train_idx]) * np.log1p(np.abs(X[train_idx]))
+    return np.nanmean(X, axis=0), np.nanstd(X, axis=0)
+
+
+def transform(X: np.ndarray, mu: np.ndarray, sd: np.ndarray) -> np.ndarray:
+    """sign·log1p|x|, then standardize with the train statistics; NaN -> 0 (the train mean)."""
     X = np.sign(X) * np.log1p(np.abs(X))
-    mu = np.nanmean(X[train_idx], axis=0)
-    sd = np.nanstd(X[train_idx], axis=0)
     X = (X - mu) / np.where(sd > 0, sd, 1.0)
     return np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
