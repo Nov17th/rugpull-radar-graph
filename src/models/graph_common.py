@@ -4,7 +4,8 @@ import pandas as pd
 import scipy.sparse as sp
 
 from src.config import OUT
-from src.models.gbt import DROP_FEATURES, feature_cols, split
+from src.models import gbt
+from src.models.gbt import DROP_FEATURES, amb_view, feature_cols, split
 
 
 def load_nodes(t: int, splits: dict, restrict_k: int | None = None):
@@ -20,7 +21,7 @@ def load_nodes(t: int, splits: dict, restrict_k: int | None = None):
     df = pd.read_parquet(OUT / f"features_{t}s.parquet")
     df = df.set_index("mint").reindex(mints).reset_index().rename(columns={"index": "mint"})
     # Same feature changes as the GBT baseline (src.models.gbt.prepare), without dropping rows: every token stays a node.
-    df = df.drop(columns=DROP_FEATURES, errors="ignore")
+    df = amb_view(df.drop(columns=DROP_FEATURES, errors="ignore"), gbt.AMB)   # one version of history columns
     if {"real_sol_now", "real_sol_max"} <= set(df.columns) and "real_sol_frac" not in df:
         df["real_sol_frac"] = df.real_sol_now / df.real_sol_max.where(df.real_sol_max > 0)
     cols = feature_cols(df)

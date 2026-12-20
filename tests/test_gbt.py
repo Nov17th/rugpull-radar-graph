@@ -99,3 +99,16 @@ def test_training_refuses_the_final_test_set(dirs):
     f = features()
     with pytest.raises(SystemExit):
         gbt.fit_report(f, 60, {**SPLITS, "test": ("2026-09-21", "2026-10-07")}, (0,), None)
+
+
+def test_amb_view_keeps_one_version_of_history_columns():
+    df = features().assign(cr_prev_grad=1, cr_prev_drain_rate=0.5, cr_prev_grad_ambgood=2,
+                           cr_prev_drain_rate_ambgood=0.25)
+    drop, good = gbt.prepare(df), gbt.prepare(df, amb="good")
+    assert not any(c.endswith("_ambgood") for c in [*drop.columns, *good.columns])
+    assert (drop.cr_prev_grad.eq(1).all(), drop.cr_prev_drain_rate.eq(0.5).all()) == (True, True)
+    assert (good.cr_prev_grad.eq(2).all(), good.cr_prev_drain_rate.eq(0.25).all()) == (True, True)
+    assert list(drop.columns) == [c for c in good.columns]   # same feature names, same order
+    assert gbt.prepare(good, amb="good").equals(good)        # idempotent
+    with pytest.raises(ValueError):
+        gbt.prepare(df, amb="bad")
