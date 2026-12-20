@@ -18,9 +18,14 @@ from src.config import OUT
 
 def outcome_times(mints: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(good_ts, bad_ts, created_ts) in the order of `mints`; inf when that outcome has not happened."""
-    tk = pd.read_parquet(OUT / "tokens.parquet",
-                         columns=["mint", "created_ts", "drain_ts", "graduated_ts", "label", "exclude",
-                                  "outcome_ts"]).set_index("mint").reindex(mints)
+    need = ["created_ts", "drain_ts", "graduated_ts", "label", "exclude", "outcome_ts"]
+    tk = pd.read_parquet(OUT / "tokens.parquet")
+    if not set(need) <= set(tk.columns):
+        # final test tables: the outcome columns were moved to labels_final.parquet (read only when scoring
+        # is unlocked; still only outcomes known before h_i are used)
+        lab = pd.read_parquet(OUT / "labels_final.parquet")
+        tk = tk.merge(lab[["mint", *[c for c in need if c not in tk]]], on="mint", how="left")
+    tk = tk[["mint", *need]].set_index("mint").reindex(mints)
     fl = lambda s: s.astype("float64").fillna(np.inf).to_numpy()
     ok = ~tk.exclude.fillna(True).astype(bool)  # excluded tokens (incl. graduation within 5 s) never count
     grad = fl(tk.graduated_ts.where(ok))
