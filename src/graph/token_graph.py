@@ -10,9 +10,11 @@ both wallet-token links happen before the scoring time of their token. Messages 
 present, so a train node never receives information from a val/test node. Labels are not used.
 
 Output: data/processed/<preset>/token_graph_<t>s.npz with mint (node order), src, dst, w (shared wallets).
+--m-prev M (other than the default) writes token_graph_<t>s_m<M>.npz instead, so the default graph is kept.
 
-Example:
+Examples:
     python -m src.graph.token_graph --checkpoints 0 30 60 300
+    python -m src.graph.token_graph --m-prev 20         # tuning on validation (scripts/compare_m_prev.py)
 """
 import argparse
 import time
@@ -23,9 +25,16 @@ import pandas as pd
 
 from src.config import duck, CHECKPOINTS, OUT, TRADES_DIR
 
-M_PREV = 5
+M_PREV = 5  # chosen on validation (22 Dec) among 1, 2, 5, 10, 20, 50 with scripts/compare_m_prev.py
 WINDOW_S = 7 * 86_400
 HUB_MAX = 2000
+
+
+def m_suffix(m_prev: int) -> str:
+    """File and model-name suffix for a graph built with m_prev earlier tokens per wallet ("" for the default)."""
+    if m_prev < 1:
+        raise ValueError(f"m_prev must be at least 1, not {m_prev}")
+    return "" if m_prev == M_PREV else f"_m{m_prev}"
 
 
 def load_edges(t_max: int) -> tuple[np.ndarray, pd.DataFrame]:
@@ -53,31 +62,61 @@ def load_edges(t_max: int) -> tuple[np.ndarray, pd.DataFrame]:
     return mints, e
 
 
-def build(e: pd.DataFrame, t: int) -> pd.DataFrame:
+def build(e: pd.DataFrame, t: int, m_prev: int = M_PREV) -> pd.DataFrame:
+    """Edges (src, dst, w = number of shared wallets), sorted by (src, dst).
+
+    Each link is stored as one int64 key src * n + dst, then sorted and counted: about 35 bytes per edge at
+    peak, against about 135 for the pandas version kept in tests/test_xgb_graph.py.
+    """
     d = e[e.off <= t].sort_values(["w", "m"], kind="stable").reset_index(drop=True)
     prior = d.groupby("w").cumcount().to_numpy()
     w, m, ts = d.w.to_numpy(), d.m.to_numpy(), d.created_ts.to_numpy()
-    out = []
-    for lag in range(1, M_PREV + 1):
-        ok = np.zeros(len(d), dtype=bool)
-        ok[lag:] = (w[lag:] == w[:-lag]) & (ts[lag:] - ts[:-lag] <= WINDOW_S) & (prior[lag:] <= HUB_MAX)
-        idx = np.where(ok)[0]
-        out.append(pd.DataFrame({"src": m[idx - lag], "dst": m[idx]}))
-    g = pd.concat(out, ignore_index=True)
-    g = g[g.src != g.dst]
-    return g.groupby(["src", "dst"], as_index=False).size().rename(columns={"size": "w"})
+    n = int(m.max()) + 1 if len(m) else 1
+
+    def links():
+        """(lag, rows i that link from row i - lag) for lag = 1..m_prev."""
+        same = np.flatnonzero(prior <= HUB_MAX)  # rows of non-hub links
+        for lag in range(1, m_prev + 1):
+            # rows sorted by wallet: if row i - lag has the same wallet, so does every row in between,
+            # so the rows kept for lag are a subset of those kept for lag - 1
+            same = same[same >= lag]
+            same = same[w[same] == w[same - lag]]
+            if not len(same):
+                return
+            j = same - lag
+            yield lag, same[(ts[same] - ts[j] <= WINDOW_S) & (m[same] != m[j])]
+
+    keys = np.empty(sum(len(i) for _, i in links()), dtype=np.int64)  # first pass counts, second fills
+    k = 0
+    for lag, i in links():
+        keys[k:k + len(i)] = m[i - lag].astype(np.int64) * n + m[i]
+        k += len(i)
+    keys.sort()
+    first = np.ones(len(keys), dtype=bool)  # first row of each distinct edge
+    np.not_equal(keys[1:], keys[:-1], out=first[1:])
+    start = np.flatnonzero(first)
+    del first
+    w_edge = np.diff(start, append=len(keys))
+    keys = keys[start]  # distinct edges
+    del start
+    src = (keys // n).astype(m.dtype)
+    keys %= n
+    return pd.DataFrame({"src": src, "dst": keys.astype(m.dtype), "w": w_edge}, copy=False)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--checkpoints", type=int, nargs="+", default=CHECKPOINTS)
+    ap.add_argument("--m-prev", type=int, default=M_PREV,
+                    help=f"earlier tokens linked per wallet (default {M_PREV}); other values get their own file")
     a = ap.parse_args()
+    suffix = m_suffix(a.m_prev)
     t0 = time.time()
     mints, e = load_edges(max(a.checkpoints))
     print(f"loaded {len(mints):,} tokens, {len(e):,} wallet-token links ({time.time() - t0:.0f}s)", flush=True)
     for t in a.checkpoints:
-        g = build(e, t)
-        out = OUT / f"token_graph_{t}s.npz"
+        g = build(e, t, a.m_prev)
+        out = OUT / f"token_graph_{t}s{suffix}.npz"
         np.savez_compressed(out, mint=mints, src=g.src.to_numpy(np.int32), dst=g.dst.to_numpy(np.int32),
                             w=g.w.to_numpy(np.float32))
         indeg = np.bincount(g.dst.to_numpy(), minlength=len(mints))
