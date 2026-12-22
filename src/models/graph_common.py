@@ -4,19 +4,21 @@ import pandas as pd
 import scipy.sparse as sp
 
 from src.config import OUT
+from src.graph.token_graph import M_PREV, m_suffix
 from src.models import gbt
 from src.models.gbt import DROP_FEATURES, amb_view, feature_cols, split
 
 
-def load_nodes(t: int, splits: dict, restrict_k: int | None = None):
+def load_nodes(t: int, splits: dict, restrict_k: int | None = None, m_prev: int = M_PREV):
     """Return (df in node order, feature column names, row-normalized in-edge matrix P, raw in-edge matrix A,
     train/val/test node indices).
 
     df holds every token (tokens outside the scored range stay as context). Scored set: tokens still open at
     checkpoint t (open_t = 1), not excluded, with a label (when the table has labels). restrict_k: also keep only tokens that have
     graph_feats_<t>s_k{restrict_k}, like `python -m src.models.gbt --restrict`.
+    m_prev: read the graph built with that many earlier tokens per wallet (src.graph.token_graph --m-prev).
     """
-    g = np.load(OUT / f"token_graph_{t}s.npz", allow_pickle=True)
+    g = np.load(OUT / f"token_graph_{t}s{m_suffix(m_prev)}.npz", allow_pickle=True)
     mints = g["mint"]
     df = pd.read_parquet(OUT / f"features_{t}s.parquet")
     df = df.set_index("mint").reindex(mints).reset_index().rename(columns={"index": "mint"})
