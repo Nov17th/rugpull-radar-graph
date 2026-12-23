@@ -45,6 +45,10 @@ python -m src.run_all --only features gbt_base
 (`experiments/eval_<tag>.md`). Evaluation, prediction files and the procedure for the final test set are
 described in `docs/EVALUATION.md`.
 
+Mature-seed graph generation and validation-only comparisons are explicit commands while the
+graph configuration is being selected; see `docs/GRAPH_PROPAGATION.md`. They reuse the shared GBT,
+retain the activity-only controls, and do not evaluate the development or final test sets during tuning.
+
 Outputs go to `data/processed/<preset>/` (or `data/processed/$PROC_OUT/`). The final test set is scored once, on 22 Dec; until then its
 labels live in a separate `labels_final.parquet`: after every feature table of the final preset is built
 (graph features included), run `python scripts/split_final_labels.py final`. See `docs/CONVENTIONS.md` and `docs/DATA_GAPS.md`.
