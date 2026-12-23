@@ -181,3 +181,32 @@ def test_sample_joins_split_label_file(tmp_path):
     tok.to_parquet(tmp_path / "tokens.parquet")
     with pytest.raises(ValueError):
         sample.token_source(con, tmp_path / "tokens.parquet", None)
+
+
+def _sheets(out, v1, v2):
+    for k, v in ((1, v1), (2, v2)):
+        pd.DataFrame({"gid": ["G001", "G002", "G003"], "mint": ["a", "b", "c"], "verdict": v,
+                      "confidence": ["3", "2", "1"], "reason": [f"r{k}{i}" for i in range(3)]}).to_csv(
+            out / f"reviewer_{k}.csv", index=False)
+
+
+def test_adjudication_shows_both_reviewers(tmp_path):
+    _sheets(tmp_path, ["survived", "dead", "dead"], ["survived", "survived", "dead"])
+    key = pd.DataFrame({"gid": ["G001", "G002", "G003"]})
+    score.reviewers(tmp_path, key, write_adjudication=True)
+    adj = pd.read_csv(tmp_path / "adjudication.csv", dtype=str)
+    assert adj.gid.tolist() == ["G002"]
+    assert adj.loc[0, ["verdict_1", "reason_1", "verdict_2", "reason_2"]].tolist() == ["dead", "r11", "survived", "r21"]
+    assert adj.verdict.isna().all()
+
+
+def test_handout_packs_cards_and_one_sheet_only(tmp_path):
+    import zipfile
+    from src.golden import handout
+    (tmp_path / "cards").mkdir()
+    (tmp_path / "cards" / "G001.md").write_text("card")
+    for f in ("key.csv", "chain.csv", "reviewer_1.csv", "reviewer_2.csv"):
+        (tmp_path / f).write_text("x")
+    handout.pack(tmp_path / "r1.zip", tmp_path, "reviewer_1.csv")
+    names = set(zipfile.ZipFile(tmp_path / "r1.zip").namelist())
+    assert names == {"cards/G001.md", "reviewer_1.csv", "REVIEWER_GUIDE.md"}

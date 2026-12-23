@@ -2,6 +2,7 @@
 
 Inputs in data/golden/<name>/: key.csv (sample.py), chain.csv (evidence.py), and once reviewers are done
 reviewer_1.csv, reviewer_2.csv, adjudication.csv (columns gid, verdict; verdict in survived / dead / unclear).
+adjudication.csv also shows both reviewers' verdicts, confidences and reasons (verdict_1, reason_1, ...).
 
 Every rate is a weighted estimate over the frame (weight N_h / n_h per stratum). Upper bounds are conservative:
 Clopper-Pearson upper bound per stratum at alpha / (number of strata) (Bonferroni), counting unclear and partial
@@ -120,6 +121,13 @@ def read_sheet(path: Path) -> pd.Series:
     return s
 
 
+def sheet_notes(path: Path, k: int) -> pd.DataFrame:
+    """Verdict, confidence and reason of one reviewer, for the adjudicator."""
+    df = pd.read_csv(path, dtype=str).set_index("gid")
+    cols = [c for c in ("verdict", "confidence", "reason") if c in df]
+    return df[cols].rename(columns=lambda c: f"{c}_{k}")
+
+
 def reviewers(out: Path, key: pd.DataFrame, write_adjudication: bool) -> tuple[list[str], pd.Series | None]:
     f1, f2 = out / "reviewer_1.csv", out / "reviewer_2.csv"
     if not (f1.exists() and f2.exists()):
@@ -136,7 +144,8 @@ def reviewers(out: Path, key: pd.DataFrame, write_adjudication: bool) -> tuple[l
     ref = r1.where(r1 == r2)  # agreed verdicts
     fa = out / "adjudication.csv"
     if write_adjudication:
-        todo = pd.DataFrame({"gid": agree[~agree].index, "verdict": "", "reason": ""})
+        todo = pd.concat([sheet_notes(f1, 1), sheet_notes(f2, 2)], axis=1).loc[agree[~agree].index]
+        todo = todo.reset_index().assign(verdict="", reason="")
         if fa.exists():
             print(f"{fa} exists: not overwritten")
         else:

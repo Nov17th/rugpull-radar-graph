@@ -114,6 +114,25 @@ Question: **did this token survive its first 24 hours as a real market?**
 sheets are complete, `python -m src.golden.score --name dev --adjudication` writes `adjudication.csv` with the
 disagreements for a third member, who sees both verdicts and reasons.
 
+## Running the review
+
+Four roles, four different people:
+
+| Role | Sees | Does |
+|---|---|---|
+| Coordinator (owner of the golden set) | everything | builds the packages, collects sheets, runs `score`; does not review |
+| Reviewer 1, reviewer 2 | `reviewer_<k>.zip` only | fill their own sheet alone, without talking about cases |
+| Adjudicator | `adjudicator.zip` only | settles each disagreement from the card and both reasons |
+
+1. `python -m src.golden.handout --name dev` writes `handout/reviewer_1.zip` and `reviewer_2.zip`: the 200
+   cards, the reviewer's own sheet and this guide. `key.csv`, `chain.csv`, `evidence/` and `strata.csv` are
+   never packed.
+2. Reviewers send back the filled `reviewer_<k>.csv`; the coordinator puts it in `data/golden/dev/`.
+3. `python -m src.golden.score --name dev --adjudication` writes `adjudication.csv` with each disagreement and
+   both verdicts, confidences and reasons; `handout` then also writes `adjudicator.zip`.
+4. The adjudicator fills `verdict` and `reason`; `python -m src.golden.score --name dev` (with `--preds` for the
+   models) writes the final report.
+
 ## Reporting (`src/golden/score.py`)
 
 `python -m src.golden.score --name dev [--preds gbt_baseline_dev rule_floor_dev ...]` writes
