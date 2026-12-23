@@ -25,6 +25,7 @@ PUMP = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
 PUMP_AMM = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"
 LAMPORTS = 1e9
 EVENT_IX_TAG = bytes.fromhex("e445a52e51cb9a1d")  # Anchor emit_cpi prefix
+SLOT_TOL_S = 30  # slot_at finds a block within this many seconds of the target time
 
 
 def _disc(name: str) -> bytes:
@@ -250,7 +251,7 @@ class RPC:
         except RuntimeError:  # skipped slot
             return None
 
-    def slot_at(self, ts: int, tol: int = 30) -> int:
+    def slot_at(self, ts: int, tol: int = SLOT_TOL_S) -> int:
         """A slot whose block time is within tol seconds of ts (secant search from the nearest slot already seen,
         skipped slots stepped over)."""
         anchors = getattr(self, "_anchors", None)
@@ -296,11 +297,14 @@ class RPC:
     def signatures(self, address: str, start_ts: int, end_ts: int, max_pages: int = 300) -> tuple[list[dict], bool]:
         """Signatures touching address with start_ts <= blockTime < end_ts, oldest first, and whether the scan
         reached start_ts (False when max_pages ran out)."""
-        cache = self.cache_dir / "sigs" / f"{address}_{start_ts}_{end_ts}.json" if self.cache_dir else None
+        # v2: lists cached before the seek moved past end_ts may miss its last seconds
+        cache = self.cache_dir / "sigs" / f"{address}_{start_ts}_{end_ts}_v2.json" if self.cache_dir else None
         if cache and cache.exists():
             d = json.loads(cache.read_text())
             return d["sigs"], d["complete"]
-        before = self.signature_at(end_ts)
+        # Seek past end_ts by the slot tolerance so the first block is never before it (the filter below drops the
+        # extra seconds); seeking at end_ts itself could miss up to SLOT_TOL_S seconds before end_ts.
+        before = self.signature_at(end_ts + SLOT_TOL_S)
         out, complete = [], False
         for _ in range(max_pages):
             page = self.call("getSignaturesForAddress", [address, {"limit": 1000, "before": before,

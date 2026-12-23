@@ -50,7 +50,8 @@ at 0.05 / 4 (Bonferroni over the strata) is 6.1% for a stratum of 70 and 13.6% f
 
 The **development test set (24-27 Aug)** now. The final test set is locked until 22 Dec (`src/lock.py`) and is
 scored once; drawing from it earlier would break that protocol. The same commands run on it after 22 Dec with
-`--split final --unlock-test` and the final tokens table. The golden set measures label quality, which is a property
+`--split final --unlock-test` and the final tokens table. After `scripts/split_final_labels.py` that table keeps
+12 columns; `sample.py` joins `labels_final.parquet` back (the file next to it, or `--labels`). The golden set measures label quality, which is a property
 of the rule and the data, so a check on the development test set carries over to the final period as long as the
 rule and the source do not change (data gaps excepted, see `docs/DATA_GAPS.md`).
 
@@ -74,11 +75,13 @@ person running the scripts until both reviewers are done; reviewers get `blind.c
 ## Layer 1: chain label (`src/golden/evidence.py`)
 
 For each token, all signatures of its bonding-curve account (the Pump PDA of the mint) from creation to +24 h are
-listed (`getSignaturesForAddress`, seeking backwards from a block at +24 h). The curve account goes quiet at
-graduation, while the mint carries every AMM swap afterwards (hundreds of thousands for some tokens), so this keeps
-the listing small; the mint itself is listed for 23-25 h only, for the card. Transactions are decoded (Pump `CreateEvent`, `TradeEvent`,
-`CompleteEvent`; PumpSwap `BuyEvent` / `SellEvent`) only as far as needed to decide each part of the rule
-exactly, because the public RPC serves about one `getTransaction` per second:
+listed (`getSignaturesForAddress`, seeking backwards from a block found within 30 s after +24 h, so no
+transaction before +24 h is missed). The curve account goes quiet at graduation, while the mint carries every AMM
+swap afterwards (hundreds of thousands for some tokens), so this keeps the listing small; the mint itself is listed
+for 23-25 h only, for the card. Transactions are decoded (Pump `CreateEvent`, `TradeEvent`, `CompleteEvent`;
+PumpSwap `BuyEvent` / `SellEvent`) only as far as needed to decide each part of the rule exactly, because the
+public RPC serves about one `getTransaction` per second. Identical trades of one wallet in one transaction are
+merged, first copy kept, as in the pipeline (`docs/CONVENTIONS.md`, De-duplication).
 
 - graduation: the last classified transaction before +24 h shows whether the curve was still trading; if not, a
   binary search finds the completing transaction;

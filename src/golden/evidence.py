@@ -55,6 +55,18 @@ def spread(n: int) -> list[int]:
     return order
 
 
+def dedup(trades: list[dict]) -> list[dict]:
+    """Merge identical trades of one wallet in one transaction, keeping the first, as the pipeline does
+    (docs/CONVENTIONS.md, De-duplication: key mint, wallet, slot, tx_index, is_buy, sol). trades: one transaction."""
+    seen, out = set(), []
+    for t in trades:
+        k = (t["user"], t["is_buy"], t["sol"])
+        if k not in seen:
+            seen.add(k)
+            out.append(t)
+    return out
+
+
 class Token:
     """Lazy decoder over the successful transactions of one mint in [0, 24 h], oldest first."""
 
@@ -75,9 +87,9 @@ class Token:
         r = self.rows[i]
         if r.get("err") or r.get("missing"):
             return []
-        return [{"i": i, "bt": r["bt"], "user": e["user"], "sol": e["sol"], "is_buy": e["is_buy"],
-                 "real_sol": e["real_sol"], "vsol": e["vsol"]}
-                for e in r["events"] if e["ev"] == "trade" and e["mint"] == self.mint]
+        return dedup([{"i": i, "bt": r["bt"], "user": e["user"], "sol": e["sol"], "is_buy": e["is_buy"],
+                       "real_sol": e["real_sol"], "vsol": e["vsol"]}
+                      for e in r["events"] if e["ev"] == "trade" and e["mint"] == self.mint])
 
     def kind(self, i: int) -> str | None:
         """'post' (graduation or AMM swap), 'curve' (curve trade of this mint) or None."""
