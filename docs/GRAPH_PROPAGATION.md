@@ -159,6 +159,14 @@ model and validation threshold. Graph generation also uses the shared final-test
 
 ## Additional controls
 
+The frozen shared-development recipe is recorded in
+`src/graph/selected_dev.json`: smoothing 2, depth 1, common hub 2000 and seven-day
+window, with the default ambiguous-outcome exclusion. One configuration is used
+at all checkpoints, selected by mean validation PR-AUC over checkpoints and seeds
+from the declared 3-by-3 smoothing/depth grid. The recipe also records each
+checkpoint's shared-GBT parameters/iterations. No development-test or final scores
+enter this selection.
+
 Keep hub 2000 and the seven-day window fixed while selecting smoothing/depth.
 The separate hub ablations use 500 and 5000 with the selected smoothing/depth;
 they are not extra candidates for the main configuration.
