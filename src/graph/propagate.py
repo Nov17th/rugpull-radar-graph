@@ -36,7 +36,7 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def load(t_lo: int, t_hi: int, tokens: Path, trades_dir: Path):
+def load(t_lo: int, t_hi: int, tokens: Path, trades_dir: Path, no_creator: bool = False):
     """Encode binary creator/early-trader edges, preserving the last checkpoint tail."""
     if not tokens.is_file():
         raise FileNotFoundError(f"Missing token table: {tokens}")
@@ -79,12 +79,13 @@ def load(t_lo: int, t_hi: int, tokens: Path, trades_dir: Path):
                 SELECT wallet, mint, min(ts) AS ts, min(offset_s)::INT AS offset_s
                 FROM (
                     SELECT t.wallet, t.mint, t.ts, t.offset_s
-                    FROM read_parquet(?) t SEMI JOIN tk USING (mint)
+                    FROM read_parquet(?) t JOIN tk c USING (mint)
                     WHERE t.offset_s BETWEEN 0 AND ? AND t.ts >= ? AND t.ts < ?
+                      AND (NOT ? OR t.wallet <> c.creator)
                     UNION ALL
-                    SELECT creator, mint, created_ts, 0 FROM tk WHERE created_ts >= ?
+                    SELECT creator, mint, created_ts, 0 FROM tk WHERE created_ts >= ? AND NOT ?
                 ) WHERE wallet IS NOT NULL GROUP BY wallet, mint
-            """, [files, EARLY_S, context_lo, t_hi + EARLY_S, context_lo])
+            """, [files, EARLY_S, context_lo, t_hi + EARLY_S, no_creator, context_lo, no_creator])
             con.execute("""
                 CREATE TABLE wallets AS
                 SELECT wallet, (row_number() OVER (ORDER BY wallet) - 1)::INT AS w
@@ -162,12 +163,18 @@ def propagate(B: sp.csr_matrix, seed: np.ndarray, ks: list[int], alpha: float,
     return out
 
 
-def aggregate(targets, creator_w, pm, pw, po, scores, degree, n_seed, recent):
-    df = pd.DataFrame({
-        "m": np.r_[targets, pm], "w": np.r_[creator_w[targets], pw],
-        "is_cr": np.r_[np.ones(len(targets), dtype=bool), np.zeros(len(pm), dtype=bool)],
-        "off": np.r_[np.zeros(len(targets), dtype=int), po],
+def participants(targets, creator_w, pm, pw, po, include_creator=True):
+    """One visible wallet per target, with the creator taking precedence over its own trades."""
+    creators = targets if include_creator else targets[:0]
+    return pd.DataFrame({
+        "m": np.r_[creators, pm], "w": np.r_[creator_w[creators], pw],
+        "is_cr": np.r_[np.ones(len(creators), dtype=bool), np.zeros(len(pm), dtype=bool)],
+        "off": np.r_[np.zeros(len(creators), dtype=int), po],
     }).drop_duplicates(["m", "w"])
+
+
+def aggregate(targets, creator_w, pm, pw, po, scores, degree, n_seed, recent, include_creator=True):
+    df = participants(targets, creator_w, pm, pw, po, include_creator)
     df["bad"], df["good"], df["deg"] = scores[df.w, 0], scores[df.w, 1], degree[df.w]
     df["n_seed"], df["drain_24h"] = n_seed[df.w], recent[df.w]
     df["known"] = (df.deg > 0).astype(np.int64)
@@ -177,7 +184,7 @@ def aggregate(targets, creator_w, pm, pw, po, scores, degree, n_seed, recent):
     f["g_cr_bad"], f["g_cr_good"], f["g_cr_deg"] = cr.bad, cr.good, cr.deg
     f["g_bad_mean"], f["g_good_mean"] = g.bad.mean(), g.good.mean()
     f["g_bad_max"], f["g_good_max"] = g.bad.max(), g.good.max()
-    f["g_n_known"] = g.known.sum()
+    f["g_n_known"] = g.known.sum().reindex(f.index, fill_value=0)
     f["g_buy_bad_mean"], f["g_buy_good_mean"] = buy.bad.mean(), buy.good.mean()
     f["g_buy_known_share"] = buy.known.mean()
     f["g_cr_n_seed"], f["g_cr_drain_24h"] = cr.n_seed, cr.drain_24h
@@ -187,7 +194,7 @@ def aggregate(targets, creator_w, pm, pw, po, scores, degree, n_seed, recent):
             peak = grouped[value].max()
             f[f"g_{name}{value}_max"] = peak.astype(float) if name else peak
             if not name:
-                f[f"g_{value}_sum"] = grouped[value].sum()
+                f[f"g_{value}_sum"] = grouped[value].sum().reindex(f.index, fill_value=0)
     for name, sel in (("snp", df.off <= SNIPE_S), ("late", df.off > SNIPE_S)):
         r = df[~df.is_cr & sel].groupby("m")
         f[f"g_{name}_bad_mean"], f[f"g_{name}_good_mean"] = r.bad.mean(), r.good.mean()
@@ -196,7 +203,7 @@ def aggregate(targets, creator_w, pm, pw, po, scores, degree, n_seed, recent):
         for value in ("n_seed", "drain_24h"):
             f[f"g_{name}_{value}_mean"] = r[value].mean()
             f[f"g_{name}_{value}_max"] = r[value].max().astype(float)
-    return f
+    return f if include_creator else f.drop(columns=[c for c in f if c.startswith("g_cr_")])
 
 
 def feature_groups(columns) -> dict[str, list[str]]:
@@ -210,11 +217,25 @@ def feature_groups(columns) -> dict[str, list[str]]:
     return groups
 
 
+def history_graph(ed, h, window, hub_max, n_wallets, n_tokens):
+    """Binary past-only graph and the shared pre-removal hub/population diagnostics."""
+    lo, hi = np.searchsorted(ed["ts"], [h - window, h])
+    w, m = ed["w"][lo:hi], ed["m"][lo:hi]
+    deg = np.bincount(w, minlength=n_wallets)
+    keep = deg[w] <= hub_max
+    B = sp.csr_matrix((np.ones(keep.sum()), (w[keep], m[keep])), shape=(n_wallets, n_tokens))
+    B.data[:] = 1
+    degree = np.asarray(B.sum(axis=1)).ravel()
+    history = np.bincount(m, minlength=n_tokens) > 0
+    return B, degree, history, {"edges": int(B.nnz), "hub_wallets_removed": int((deg > hub_max).sum()),
+                                "hub_edges_removed": int((~keep).sum())}
+
+
 def run(start: str, end: str, ks: list[int], alpha: float, window_days: float,
         step_hours: float, hub_max: int, checkpoints: list[int], tokens: Path,
         trades_dir: Path, out_dir: Path, smoothing: float = 5, policy: str = "exclude",
         shuffle_seed: int | None = None, suffix: str = "", data_tag: str = "unversioned",
-        unlock: bool = False) -> dict:
+        unlock: bool = False, no_creator: bool = False) -> dict:
     s, e = parse_day(start), parse_day(end)
     require_unlock(s, e, unlock, "graph propagation")
     if not all(np.isfinite(x) for x in (alpha, window_days, step_hours, smoothing)):
@@ -233,6 +254,8 @@ def run(start: str, end: str, ks: list[int], alpha: float, window_days: float,
         raise ValueError("The suffix must be a filename suffix, not a path.")
     suffix = f"_mature_l{smoothing:g}_{policy.replace('-', '_')}" + (
         f"_shuf{shuffle_seed}" if shuffle_seed is not None else "") + suffix
+    if no_creator:
+        suffix += "_no_creator"
     paths = {(k, t): out_dir / f"graph_feats_{t}s_k{k}{suffix}.parquet"
              for k in ks for t in checkpoints}
     report_path = out_dir / f"propagation_k{'_'.join(map(str, ks))}{suffix}.json"
@@ -241,7 +264,7 @@ def run(start: str, end: str, ks: list[int], alpha: float, window_days: float,
             raise FileExistsError(f"Preserving existing output: {p}; choose another output directory/suffix.")
     started = time.monotonic()
     implementation_hash = file_sha256(Path(__file__))
-    tok, ed, nW = load(s - s % step - window, e, tokens, trades_dir)
+    tok, ed, nW = load(s - s % step - window, e, tokens, trades_dir, no_creator)
     if tok.empty or not ((tok.created_ts >= s) & (tok.created_ts < e)).any():
         raise ValueError("No tokens to score in the requested range.")
     print(f"Loaded {len(tok):,} tokens, {len(ed['w']):,} edges, {nW:,} wallets", flush=True)
@@ -257,14 +280,7 @@ def run(start: str, end: str, ks: list[int], alpha: float, window_days: float,
         a, b = np.searchsorted(created, [max(h, s), min(h + step, e)])
         if a == b:
             continue
-        lo, hi = np.searchsorted(ed["ts"], [h - window, h])
-        w, m = ed["w"][lo:hi], ed["m"][lo:hi]
-        deg = np.bincount(w, minlength=nW)
-        keep = deg[w] <= hub_max
-        B = sp.csr_matrix((np.ones(keep.sum()), (w[keep], m[keep])), shape=(nW, len(tok)))
-        B.data[:] = 1
-        degree = np.asarray(B.sum(axis=1)).ravel()
-        history = np.bincount(m, minlength=len(tok)) > 0
+        B, degree, history, graph_stats = history_graph(ed, h, window, hub_max, nW, len(tok))
         eligible, seeds, prior, recent, stats = seed_snapshot(tok, h, history, policy, shuffle_seed)
         resolved = B.multiply(eligible).tocsr()
         resolved.eliminate_zeros()
@@ -277,12 +293,12 @@ def run(start: str, end: str, ks: list[int], alpha: float, window_days: float,
             for t in checkpoints:
                 visible = p_off[pa:pb] <= t
                 f = aggregate(targets, creator_w, p_m[pa:pb][visible], p_w[pa:pb][visible],
-                              p_off[pa:pb][visible], scores, degree, n_seed, recent_counts)
+                              p_off[pa:pb][visible], scores, degree, n_seed, recent_counts,
+                              include_creator=not no_creator)
                 f["mint"] = mints[f.index]
                 outs[k, t].append(f.reset_index(drop=True))
-        snapshots.append({"ts": h, "targets": int(b - a), "edges": int(B.nnz),
-                          "resolved_edges": int(resolved.nnz), "hub_wallets_removed": int((deg > hub_max).sum()),
-                          "hub_edges_removed": int((~keep).sum()), **stats})
+        snapshots.append({"ts": h, "targets": int(b - a), **graph_stats,
+                          "resolved_edges": int(resolved.nnz), **stats})
         if i % 24 == 0:
             print(f"Snapshot {datetime.fromtimestamp(h, timezone.utc).isoformat()}: {B.nnz:,} edges, "
                   f"{stats['resolved_sources']:,} resolved sources, {time.monotonic() - started:.0f}s", flush=True)
@@ -297,6 +313,7 @@ def run(start: str, end: str, ks: list[int], alpha: float, window_days: float,
               "start": start, "end_exclusive": end, "ks": ks, "alpha": alpha,
               "window_days": window_days, "step_hours": step_hours, "hub_max": hub_max,
               "smoothing": smoothing, "overlap_policy": policy, "shuffle_seed": shuffle_seed,
+              "no_creator": no_creator,
               "checkpoints": checkpoints, "graph_suffix": suffix,
               "tokens": str(tokens.resolve()), "tokens_sha256": tokens_hash,
               "trades_dir": str(trades_dir.resolve()),
@@ -322,6 +339,8 @@ def main() -> None:
     ap.add_argument("--smoothing", type=float, default=5, help="Try 2, 5, 10 on validation; 5 is not a tuned winner")
     ap.add_argument("--seed-policy", choices=["exclude", "good-only"], default="exclude")
     ap.add_argument("--shuffle-seeds", type=int, metavar="SEED")
+    ap.add_argument("--no-creator", action="store_true",
+                    help="Remove creator-token links, own-token trades and graph creator-role predictors")
     ap.add_argument("--checkpoints", type=int, nargs="+", default=CHECKPOINTS)
     ap.add_argument("--tokens", type=Path, default=OUT / "tokens.parquet")
     ap.add_argument("--trades-dir", type=Path, default=TRADES_DIR)
@@ -333,7 +352,7 @@ def main() -> None:
     try:
         run(a.start, a.end, a.k, a.alpha, a.window_days, a.step_hours, a.hub_max,
             a.checkpoints, a.tokens, a.trades_dir, a.out_dir, a.smoothing, a.seed_policy,
-            a.shuffle_seeds, a.suffix, a.data_tag, a.unlock_test)
+            a.shuffle_seeds, a.suffix, a.data_tag, a.unlock_test, a.no_creator)
     except (FileNotFoundError, FileExistsError, ValueError) as exc:
         ap.exit(1, f"{exc}\n")
 

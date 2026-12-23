@@ -23,6 +23,15 @@ def test_activity_controls_do_not_include_any_outcome_derived_auxiliary():
     assert group_drop(cols, "all") == []
 
 
+def test_single_outcome_channels_do_not_keep_the_opposite_or_recent_outcomes():
+    cols = ["mint", "baseline", "g_n_known", "g_cr_good", "g_good_max", "g_cr_bad",
+            "g_bad_max", "g_n_seed_mean", "g_drain_24h_mean", "g_snp_bad_max"]
+    assert set(cols) - set(group_drop(cols, "good")) == {
+        "mint", "baseline", "g_n_known", "g_cr_good", "g_good_max", "g_n_seed_mean"}
+    assert set(cols) - set(group_drop(cols, "bad")) == {
+        "mint", "baseline", "g_n_known", "g_cr_bad", "g_bad_max", "g_n_seed_mean"}
+
+
 def test_missing_graph_rows_cannot_silently_change_the_validation_population():
     base = pd.DataFrame({"mint": ["a", "b"], "x": [1, 2]})
     with pytest.raises(ValueError, match="no graph features"):

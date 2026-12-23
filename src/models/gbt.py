@@ -44,7 +44,7 @@ from src.features.baseline_features import ID_COLS
 from src.lock import require_unlock
 
 # Extra feature files <name>_feats_<t>s.parquet (key mint) -> suffix of the result name.
-EXTRA = {"content": "_content"}
+EXTRA = {"content": "_content", "pagerank": "_pagerank", "hits": "_hits"}
 GRID = {"learning_rate": [0.05, 0.1], "max_leaf_nodes": [15, 31], "l2_regularization": [0.0, 1.0]}
 MAX_ITER, N_ITER_NO_CHANGE = 400, 30
 MODELS_DIR = EXPERIMENTS / "models"
