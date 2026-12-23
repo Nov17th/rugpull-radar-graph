@@ -156,3 +156,54 @@ separate full-model comparison, not a renamed trust-only control.
 Select parameters using validation only. Saved-model scoring and evaluation use
 the shared interface described in [EVALUATION.md](EVALUATION.md), with the chosen
 model and validation threshold. Graph generation also uses the shared final-test lock.
+
+## Additional controls
+
+The frozen shared-development recipe is recorded in
+`src/graph/selected_dev.json`: smoothing 2, depth 1, common hub 2000 and seven-day
+window, with the default ambiguous-outcome exclusion. One configuration is used
+at all checkpoints, selected by mean validation PR-AUC over checkpoints and seeds
+from the declared 3-by-3 smoothing/depth grid. The recipe also records each
+checkpoint's shared-GBT parameters/iterations. No development-test or final scores
+enter this selection.
+
+Keep hub 2000 and the seven-day window fixed while selecting smoothing/depth.
+The separate hub ablations use 500 and 5000 with the selected smoothing/depth;
+they are not extra candidates for the main configuration.
+
+`--no-creator` removes synthetic creator-token edges and the creator's trades of
+its own token, and omits graph creator-role predictors. That wallet can still
+participate as a non-creator trader of other tokens. Shared baseline predictors
+remain unchanged. The flag is recorded in the run report and tuning identity.
+
+`src.graph.tune --groups good bad` compares the positive and negative graph
+channels. Both retain the same activity/support predictors and only matched
+good/bad score statistics; an unpaired negative-only maximum is omitted. Neither
+retains the recent-drain family, which would otherwise expose the negative channel
+to the positive-only model. This is distinct from `--groups trust`, whose historical
+name denotes both graph outcome channels without the activity/auxiliary families.
+
+## PageRank and HITS
+
+```bash
+PROC_OUT=dev python -m src.graph.centrality \
+  --start 2026-08-15 --end 2026-08-28 \
+  --trades-dir data/processed/trades --window-days 7 --hub-max 2000
+PROC_OUT=dev python -m src.models.gbt --extra pagerank --tag dev
+PROC_OUT=dev python -m src.models.gbt --extra hits --tag dev
+```
+
+These are outcome-free features on the same strictly prior hourly wallet-token
+graph, not a global ranking over a development/final graph containing future
+nodes. PageRank uses undirected bipartite transitions with damping 0.85. HITS
+uses wallet hubs and token authorities. Only active historical vertices enter
+normalization: scores have active-wallet mean 1, and unseen wallets receive 0.
+Visible creator/early-trader rank summaries respect each target's checkpoint.
+
+The fixed iteration budget is 200 with tolerance `1e-7`; the report records the
+iteration counts, residuals and convergence flags, including any budget-limited
+snapshots. Ranking consumes no outcome seeds. The shared loader still validates
+the token-history schema; for separated final inputs, join the outcome columns
+into a temporary token table only after configuration selection. Never alter the
+published unlabeled final tables. Score saved models with `--extra pagerank` or
+`--extra hits`, respectively, without retraining or final-label evaluation.

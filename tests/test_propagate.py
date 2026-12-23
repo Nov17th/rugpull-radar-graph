@@ -4,7 +4,7 @@ import pytest
 import scipy.sparse as sp
 
 from src.data.graph_trades import files_covering
-from src.graph.propagate import DAY_S, feature_groups, parse_day, propagate, run, seed_snapshot
+from src.graph.propagate import DAY_S, aggregate, feature_groups, load, parse_day, propagate, run, seed_snapshot
 
 H = parse_day("2026-08-22")
 
@@ -168,6 +168,31 @@ def test_end_to_end_counts_roles_checkpoint_visibility_and_groups(pilot):
     assert "g_cr_drain_24h" in groups["recent_drain"]
     assert "g_cr_bad" in groups["trust"]
     assert set(sum(groups.values(), [])) == set(f30.index) - {"mint"}
+
+
+def test_no_creator_removes_own_trades_and_creator_role_features(pilot):
+    tokens, trades, out = pilot
+    raw = pd.read_parquet(trades / "part.parquet")
+    own = pd.DataFrame([("bad", "buyer", H - 2 * DAY_S, 0), ("target", "probe", H + 100, 0)],
+                       columns=raw.columns)
+    pd.concat([raw, own], ignore_index=True).to_parquet(trades / "part.parquet", index=False)
+    tok, edges, _ = load(H - 7 * DAY_S, H + DAY_S, tokens, trades, no_creator=True)
+    assert not (edges["w"] == tok.creator_w.to_numpy()[edges["m"]]).any()
+    assert len(edges["w"]) == 8
+    report = run("2026-08-22", "2026-08-23", [1], 0.5, 7, 1, 2000,
+                 [0, 30], tokens, trades, out, no_creator=True)
+    result = pd.read_parquet(out / report["outputs"][0]["file"]).iloc[0]
+    assert report["no_creator"] and not any(c.startswith("g_cr_") for c in result.index)
+    assert result.g_n_known == 0 and result.g_snp_n == 1
+
+
+def test_no_creator_target_without_visible_traders_has_zero_counts():
+    empty = np.array([], dtype=np.int64)
+    result = aggregate(np.array([0]), np.array([0]), empty, empty, empty,
+                       np.zeros((1, 2)), np.zeros(1), np.zeros(1), np.zeros(1),
+                       include_creator=False).iloc[0]
+    assert result.g_n_known == 0 and result.g_n_seed_sum == 0 and result.g_snp_n == 0
+    assert np.isnan(result.g_bad_mean) and not any(c.startswith("g_cr_") for c in result.index)
 
 
 def test_unresolved_activity_cannot_dilute_scores_at_any_depth(pilot):

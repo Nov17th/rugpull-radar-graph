@@ -1,0 +1,51 @@
+{
+  "schema_version": "tv4_walletprop_frozen_v1",
+  "model": "gbt_walletprop",
+  "data_tag": "shared_dev_20261223",
+  "tokens_sha256": "ca8d273326cb51eb9cd34ccd1e7e17fbed0a092a63cb4a431082ec7fd59c2032",
+  "source_commit": "3446c82be9278db5466ec7158e502dc26e3676b1",
+  "selection_objective": "mean of shared-GBT per-seed validation PR-AUC over the four checkpoints",
+  "selection_grid": {"smoothing": [2, 5, 10], "k": [1, 2, 3]},
+  "checkpoints": [0, 30, 60, 300],
+  "propagation": {
+    "smoothing": 2,
+    "k": 1,
+    "hub_max": 2000,
+    "window_days": 7,
+    "alpha": 0.5,
+    "step_hours": 1,
+    "seed_policy": "exclude",
+    "history_mode": "drop",
+    "no_creator": false,
+    "seeds": [0, 1, 2],
+    "feature_group": "all"
+  },
+  "learner": {
+    "implementation": "src.models.gbt",
+    "early_stopping": "last_day_refit",
+    "by_checkpoint": {
+      "0": [
+        {"seed": 0, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 154},
+        {"seed": 1, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 154},
+        {"seed": 2, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 154}
+      ],
+      "30": [
+        {"seed": 0, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 164},
+        {"seed": 1, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 164},
+        {"seed": 2, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 164}
+      ],
+      "60": [
+        {"seed": 0, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 207},
+        {"seed": 1, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 207},
+        {"seed": 2, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 207}
+      ],
+      "300": [
+        {"seed": 0, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 148},
+        {"seed": 1, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 148},
+        {"seed": 2, "params": {"learning_rate": 0.05, "max_leaf_nodes": 31, "l2_regularization": 1.0}, "n_iter": 148}
+      ]
+    }
+  },
+  "frozen_at": "2026-12-23T08:25:07.251439+00:00",
+  "final_used_for_selection": false
+}

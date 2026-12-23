@@ -20,6 +20,8 @@ from src.models import gbt
 
 GROUPS = {"baseline": (), "activity": ("activity",), "trust": ("trust",),
           "both": ("activity", "trust"),
+          "good": ("activity", "trust", "seed_support"),
+          "bad": ("activity", "trust", "seed_support"),
           "all": ("activity", "trust", "seed_support", "recent_drain")}
 
 
@@ -39,6 +41,10 @@ def join_graph(base: pd.DataFrame, graph: pd.DataFrame) -> pd.DataFrame:
 def group_drop(columns, group: str) -> list[str]:
     families = feature_groups(c for c in columns if c.startswith("g_"))
     keep = {c for family in GROUPS[group] for c in families[family]}
+    if group in ("good", "bad"):
+        channel, opposite = f"_{group}", "_bad" if group == "good" else "_good"
+        keep -= {c for c in families["trust"]
+                 if channel not in c or c.replace(channel, opposite) not in families["trust"]}
     return [c for c in columns if c.startswith("g_") and c not in keep]
 
 
@@ -85,6 +91,7 @@ def run(features_dir: Path, reports: list[Path], out_dir: Path, tag: str, data_t
         for path, spec in specs:
             identity = {k: spec[k] for k in ("alpha", "window_days", "step_hours", "hub_max",
                                            "smoothing", "overlap_policy", "shuffle_seed")}
+            identity["no_creator"] = spec.get("no_creator", False)
             digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:10]
             for item in spec["outputs"]:
                 if item["checkpoint_s"] != t or (ks is not None and item["k"] not in ks):
