@@ -60,6 +60,21 @@ self-graduation), and the PR-AUC difference per week and per day.
   is unchanged.
 - `drained_now` is not used; `real_sol_frac = real_sol_now / real_sol_max` replaces it.
 
+## Training details of the GNNs (`src/models/gnn.py`)
+
+- GraphSAGE and BWGNN use the token-token graph and the features of XGB-Graph, standardized with the train
+  statistics; `--label-feats` adds the same known neighbor labels as `xgb_graph_lbl`.
+- Two layers (GraphSAGE) or order 2 (BWGNN), 64 hidden units, Adam, class-weighted cross-entropy, full graph per
+  step. Grid `lr` {0.003, 0.01} x `dropout` {0.2, 0.5}, chosen on validation PR-AUC with the first seed.
+- Epochs (at most 400, patience 60) are chosen by PR-AUC on the last day of the train range, then the model is
+  refitted on 15-20 Aug with that number, as for the GBT models.
+- The run is not part of `src/run_all.py`, because torch is optional.
+
+```bash
+PROC_OUT=dev python -m src.models.gnn --model sage --tag dev        # also --model bwgnn, --label-feats
+PROC_OUT=dev python -m src.evaluate --tag dev --suffix _gnn --pairs gbt_baseline:sage gbt_baseline:bwgnn
+```
+
 ## Development runs
 
 ```bash
