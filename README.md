@@ -65,6 +65,8 @@ labels live in a separate `labels_final.parquet`: after every feature table of t
 | `src/eval.py`, `src/evaluate.py` | Metrics; evaluation of prediction files, block bootstrap |
 | `src/preds.py`, `src/lock.py` | Prediction file format; lock on the final test set |
 | `src/golden/` | Golden set: stratified sample, labels re-derived from the chain, blind review, scoring |
+| `scripts/eda.py` | Figures that describe the data (volume, labels, exclusions, creators, early wallets, graph) |
+| `demo/` | Offline page: pick a token, see its wallet graph and the scores of two models (`build.py`) |
 | `tests/` | Unit tests |
 | `docs/CONVENTIONS.md` | Shared definitions (labels, checkpoints, splits, metrics) |
 | `docs/EVALUATION.md` | Prediction files, metrics, final test procedure |

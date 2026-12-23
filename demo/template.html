@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar rug pull: đồ thị ví–token và dự đoán</title>
+<style>
+  :root {
+    --bg: #f4f3ef; --panel: #ffffff; --ink: #1c1c1e; --muted: #6b6b70; --line: #e4e2dc;
+    --good: #16865a; --bad: #d0453a; --unk: #b4b2ab; --accent: #2f5bd3; --second: #8a8f99; --main: #2f5bd3;
+    --goodbg: #e2f3ea; --badbg: #fbe6e3;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .fake { background: #fff1c2; color: #7a5600; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; }
+  main { display: grid; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  .panel h2 { margin: 0; padding: 10px 14px; font-size: 12px; font-weight: 700; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+  .scroll { overflow-x: hidden; overflow-y: auto; min-height: 0; flex: 1; }
+  /* danh sách */
+  .filters { padding: 8px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .filters select, .filters input { font: inherit; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
+  .filters label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .tok { padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .tok:hover { background: #f5f4f0; }
+  .tok.sel { background: #e8eefc; box-shadow: inset 3px 0 0 var(--accent); }
+  .tok .n { font-weight: 600; }
+  .tok .m { color: var(--muted); font-size: 11.5px; font-family: ui-monospace, Consolas, monospace; }
+  .tag { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 3px; margin: 2px 4px 0 0; background: #eee; color: #555; font-family: system-ui, sans-serif; }
+  /* đồ thị */
+  .graphwrap { position: relative; flex: 1; min-height: 340px; }
+  svg#g { width: 100%; height: 100%; display: block; }
+  svg#g .n, svg#g .e { transition: opacity .45s ease; }
+  svg#g .off { opacity: .1; }
+  svg#g.focus .n:not(.hl), svg#g.focus .e:not(.hl) { opacity: .06; }
+  svg#g .pulse { animation: pulse 1.2s ease-out 2; transform-box: fill-box; transform-origin: center; }
+  @keyframes pulse { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(2.4); } }
+  .ringlab { font-size: 11px; fill: var(--muted); }
+  .tip { position: absolute; pointer-events: none; background: #1c1c1e; color: #fff; font-size: 12px; padding: 7px 9px; border-radius: 7px; max-width: 270px; display: none; line-height: 1.45; z-index: 5; }
+  .note { position: absolute; left: 12px; top: 10px; right: 12px; font-size: 12.5px; color: var(--ink); }
+  .note .chip { display: inline-block; background: #f1f0ec; border-radius: 12px; padding: 2px 9px; margin-right: 6px; }
+  .timeline { padding: 6px 14px 4px; border-top: 1px solid var(--line); }
+  svg#tl { width: 100%; height: 58px; display: block; }
+  .tbtn { cursor: pointer; }
+  .controls { display: flex; gap: 10px; align-items: center; padding: 0 14px 6px; font-size: 12px; }
+  .play { white-space: nowrap; font: inherit; border: 1px solid var(--line); background: #fff; padding: 5px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+  .play:hover { background: #f5f4f0; }
+  .legend { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 2px 14px; font-size: 11px; line-height: 1.3; color: var(--muted); padding: 6px 14px 8px; border-top: 1px solid var(--line); }
+  .legend .h { font-weight: 700; color: var(--ink); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .legend > div { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+  .legend > div > span { flex: 1; }
+  .legend svg { flex: none; }
+  .legend .full { grid-column: 1 / -1; }
+  /* dự đoán */
+  .sec { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .sec h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+  .bar { position: relative; height: 26px; background: #f0efea; border-radius: 6px; margin: 4px 0 2px; }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; transition: width .45s; }
+  .bar .thr { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #1c1c1e; }
+  
+  .bar .val { position: absolute; right: 8px; top: 3px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .row { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .verdict { margin-top: 3px; font-size: 12px; font-weight: 700; }
+  .verdict.safe { color: var(--good); } .verdict.risk { color: var(--bad); }
+  .delta { font-size: 13px; margin-top: 10px; padding: 7px 9px; background: #f6f5f1; border-radius: 7px; }
+  table.kv { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.kv td { padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  table.tlv { width: 100%; border-collapse: collapse; font-size: 12px; text-align: center; }
+  table.tlv th { font-weight: 600; color: var(--muted); padding: 2px; }
+  table.tlv td { padding: 3px 2px; }
+  table.tlv tr.cur td { background: #eef2fd; }
+  .pill { display: inline-block; min-width: 54px; padding: 1px 6px; border-radius: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pill.safe { background: var(--goodbg); color: var(--good); } .pill.risk { background: var(--badbg); color: var(--bad); } .pill.na { color: var(--muted); }
+  .why { font-size: 12.5px; line-height: 1.5; }
+  .mini { display: grid; grid-template-columns: 92px 1fr 40px; align-items: center; gap: 6px; font-size: 12px; margin: 3px 0; }
+  .mini .b { height: 10px; background: #f0efea; border-radius: 5px; position: relative; overflow: hidden; }
+  .mini .b i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; }
+  .reveal { font: inherit; width: 100%; padding: 9px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: #fff; cursor: pointer; font-weight: 700; }
+  .outcome { font-size: 15px; font-weight: 700; padding: 9px 10px; border-radius: 8px; text-align: center; }
+  .outcome.good { background: var(--goodbg); color: var(--good); } .outcome.bad { background: var(--badbg); color: var(--bad); }
+  .closed { color: var(--muted); font-style: italic; font-size: 13px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  details summary { cursor: pointer; font-weight: 700; font-size: 13px; }
+
+  body { min-height: 100dvh; display: flex; flex-direction: column; }
+  header { padding: 15px clamp(14px, 2vw, 28px); gap: 4px 18px; }
+  header h1 { font-size: 21px; letter-spacing: -.024em; }
+  header .sub { margin: 0; text-wrap: pretty; }
+  main {
+    width: min(100%, 1640px); margin-inline: auto; flex: 1;
+    grid-template-columns: minmax(176px, 216px) minmax(0, 1fr) minmax(260px, 332px);
+    padding: 14px; gap: 12px; height: auto;
+  }
+  .panel { min-width: 0; border-radius: 19px; }
+  .panel h2 {
+    padding: 12px 14px; font-size: 14px; font-weight: 700; color: var(--ink);
+    text-transform: none; letter-spacing: 0; gap: 8px;
+  }
+  #gtitle { min-width: 0; overflow-wrap: anywhere; }
+  #gcount, #listCount { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #ccc9c0 transparent; }
+  .filters { gap: 8px; padding: 10px 11px; }
+  .filters select, .filters input { min-width: 0; min-height: 36px; border-radius: 9px; color: var(--ink); background: #faf9f6; }
+  .filters input[type="checkbox"] { width: 16px; min-height: 0; height: 16px; margin: 0; accent-color: var(--accent); }
+  .filters label { min-height: 26px; cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #list { padding: 5px 7px; }
+  .tok {
+    width: 100%; display: block; text-align: left; font: inherit; color: var(--ink);
+    padding: 8px 9px; margin: 2px 0; background: none; border: 1px solid transparent; border-radius: 10px;
+  }
+  .tok.sel { border-color: #d4def9; box-shadow: none; }
+  .tok:focus-visible { outline-offset: -2px; }
+  .tok .n, .tok .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .empty { color: var(--muted); padding: 8px 6px; }
+  .graphwrap { background: #fdfcf9; }
+  svg#g { position: absolute; inset: 0; }
+  svg#g .hv { cursor: crosshair; }
+  .tip { max-width: min(270px, calc(100% - 16px)); border-radius: 10px; }
+  .note { display: flex; flex-wrap: wrap; gap: 4px 5px; pointer-events: none; }
+  .note .chip { margin: 0; padding: 3px 8px; }
+  .timeline { padding-top: 8px; }
+  .tbtn:focus-visible { outline: none; }
+  .tbtn:focus-visible circle { stroke: var(--ink); stroke-width: 3px; }
+  .controls { padding: 3px 14px 10px; flex-wrap: wrap; gap: 6px 8px; }
+  .controls .hint { flex: 1 1 140px; }
+  .play { min-height: 34px; border-radius: 9px; padding: 5px 10px; }
+  #play { background: #ebeffb; border-color: #d7dff7; color: #254db4; }
+  #play:hover { background: #e2e9fb; }
+  #play[aria-pressed="true"] { background: #dce6ff; }
+  #legend[hidden] { display: none; }
+  .legend { gap: 4px 10px; }
+  .legend .h { text-transform: none; letter-spacing: 0; }
+  .bar, .reveal, .outcome, .delta { border-radius: 10px; }
+  .reveal { min-height: 38px; }
+  .reveal:hover { background: #35353a; }
+  table.tlv td:first-child { border-radius: 7px 0 0 7px; }
+  table.tlv td:last-child { border-radius: 0 7px 7px 0; }
+  .time-link {
+    min-width: 46px; min-height: 27px; padding: 2px 7px; font: inherit; font-weight: 700; color: var(--ink);
+    background: transparent; border: 1px solid transparent; border-radius: 7px; cursor: pointer;
+  }
+  .time-link:hover { background: #e8eefc; border-color: #d4def9; }
+  #metaSec { overflow-wrap: anywhere; }
+  @media (min-width: 981px) {
+    body { height: 100dvh; }
+    main { min-height: 624px; }
+  }
+  @media (max-width: 980px) {
+    main { min-height: 0; grid-template-columns: minmax(145px, 196px) minmax(0, 1fr); }
+    .token-panel { max-height: 625px; }
+    .pred-panel { grid-column: 1 / -1; }
+    .pred-panel .scroll { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #metaSec { grid-column: 1 / -1; }
+    .graphwrap { min-height: 400px; }
+  }
+  @media (max-width: 610px) {
+    header { padding-block: 11px; }
+    header .sub { font-size: 12px; }
+    main { display: flex; flex-direction: column; padding: 8px; gap: 8px; }
+    .panel { border-radius: 15px; }
+    .token-panel { max-height: 248px; }
+    #list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+    .filters { padding-block: 6px; gap: 4px; }
+    .filters input[type="search"] { font-size: 16px; }
+    .graphwrap { min-height: 360px; }
+    .legend { font-size: 10px; padding-inline: 8px; gap: 4px 6px; }
+    .legend .h { font-size: 10px; }
+    .pred-panel .scroll { display: block; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    svg#g .n, svg#g .e, .bar .fill { transition-duration: 0s; }
+    svg#g .pulse { animation: none; }
+  }
+
+</style>
+</head>
+<body>
+<header>
+  <h1>Radar rug pull trên Pump.fun</h1>
+  <p class="sub">Chọn token và mốc thời gian để so sánh dự đoán của mô hình chính và XGB-Graph · Tập test phát triển 24–27/8</p>
+  <span id="fakeTag"></span>
+</header>
+<main>
+  <section class="panel token-panel" aria-labelledby="listTitle">
+    <h2 id="listTitle">Token<span id="listCount" aria-live="polite"></span></h2>
+    <div class="filters">
+      <input id="q" type="search" aria-label="Tìm token" placeholder="Tìm tên, ký hiệu, mint…">
+      <select id="grp" aria-label="Lọc theo nhóm"></select>
+      <label><input type="checkbox" id="explain"> Hiện nhóm và kết cục</label>
+    </div>
+    <div class="scroll" id="list"></div>
+  </section>
+
+  <section class="panel graph-panel" aria-labelledby="gtitle">
+    <h2><span id="gtitle">Đồ thị</span><span id="gcount"></span></h2>
+    <div class="graphwrap">
+      <svg id="g" aria-label="Đồ thị ví và token"></svg>
+      <div class="note" id="gnote"></div>
+      <div class="tip" id="tip"></div>
+    </div>
+    <div class="timeline"><svg id="tl" aria-label="Chọn mốc thời gian"></svg></div>
+    <div class="controls">
+      <button class="play" id="play" aria-pressed="false">▶ Phát lại các mốc</button>
+      <button class="play" id="legBtn" aria-controls="legend" aria-expanded="true">Ẩn chú thích</button>
+      <span class="hint">Chọn mốc trên thanh thời gian · Rê hoặc chạm vào nút để xem liên kết</span>
+    </div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <section class="panel pred-panel" aria-labelledby="predTitle">
+    <h2 id="predTitle">So sánh dự đoán</h2>
+    <div class="scroll" id="predScroll">
+      <div class="sec" id="predSec"></div>
+      <div class="sec" id="outSec"></div>
+      <div class="sec" id="tlSec"></div>
+      <div class="sec" id="whySec"></div>
+      <div class="sec">
+        <details><summary>Đặc trưng nền (cả hai mô hình đều có)</summary><table class="kv" id="bTbl" style="margin-top:6px"></table></details>
+      </div>
+      <div class="sec hint" id="metaSec"></div>
+    </div>
+  </section>
+</main>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const T = ['0', '30', '60', '300'];
+const GROUP_VI = { main: 'Trust/Distrust đúng nhiều hơn', second: 'XGB-Graph đúng nhiều hơn', tie: 'hai mô hình ngang nhau' };
+const OUT_VI = { graduated: 'Lên sàn', survived: 'Sống 24 giờ (không lên sàn)', drained: 'Bị rút cạn trong giờ đầu', dead: 'Chết dần (không ai giao dịch)' };
+const B_VI = { cr_prev_5d: 'Số token ví tạo đã tạo (5 ngày)', cr_prev_drain_rate: 'Tỉ lệ token cũ của ví tạo bị rút', is_new_creator: 'Ví tạo mới',
+  n_buy: 'Số lệnh mua', n_buys: 'Số lệnh mua', n_wallets: 'Số ví đã giao dịch', real_sol: 'SOL thật trong đường cong',
+  real_sol_now: 'SOL thật trong đường cong', buy_sol: 'Tổng SOL mua', cr_sold: 'Ví tạo đã bán' };
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = { good: css('--good'), bad: css('--bad'), unk: css('--unk'), acc: css('--accent'), ink: css('--ink'), muted: css('--muted') };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pct = x => (100 * x).toFixed(1) + '%';
+const NS = 'http://www.w3.org/2000/svg';
+
+if (D.meta.fake) document.getElementById('fakeTag').innerHTML = '<span class="fake">DỮ LIỆU GIẢ: chỉ để thử giao diện</span>';
+
+let cur = null, t = '0', prevT = null, revealed = false, playing = null, L = null;
+
+// ===================== ký hiệu dùng chung (đồ thị và chú thích)
+function arcPath(cx, cy, r, a0, a1) {
+  if (a1 - a0 >= 2 * Math.PI - 1e-6) a1 = a0 + 2 * Math.PI - 1e-4;
+  const x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0), x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
+  return `M${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
+}
+// ví: vòng tròn tỉ lệ (xanh = phần token sống, đỏ = phần bị rút cạn, xám = phần chưa biết)
+function walletSym(x, y, r, w) {
+  let s = '';
+  const sw = Math.max(3, r * 0.42), rr = r - sw / 2;
+  if (w.hub) {
+    s += `<circle cx="${x}" cy="${y}" r="${r * 0.75}" fill="#ecebe6" stroke="${C.unk}" stroke-width="1.5"/>`;
+    s += `<path d="M${x - r * .35},${y - r * .35} L${x + r * .35},${y + r * .35} M${x + r * .35},${y - r * .35} L${x - r * .35},${y + r * .35}" stroke="${C.muted}" stroke-width="1.6"/>`;
+  } else if (!w.deg) {
+    s += `<circle cx="${x}" cy="${y}" r="${rr}" fill="#fff" stroke="${C.unk}" stroke-width="2" stroke-dasharray="3 2.5"/>`;
+  } else {
+    const g = Math.max(0, w.good), b = Math.max(0, w.bad), a0 = -Math.PI / 2;
+    s += `<circle cx="${x}" cy="${y}" r="${rr}" fill="#fff" stroke="#e7e5df" stroke-width="${sw}"/>`;
+    if (g > 0) s += `<path d="${arcPath(x, y, rr, a0, a0 + 2 * Math.PI * g)}" fill="none" stroke="${C.good}" stroke-width="${sw}"/>`;
+    if (b > 0) s += `<path d="${arcPath(x, y, rr, a0 + 2 * Math.PI * g, a0 + 2 * Math.PI * (g + b))}" fill="none" stroke="${C.bad}" stroke-width="${sw}"/>`;
+  }
+  if (w.role === 'creator') s += `<rect x="${x - r - 4}" y="${y - r - 4}" width="${2 * r + 8}" height="${2 * r + 8}" rx="3" fill="none" stroke="${C.ink}" stroke-width="1.6"/>`;
+  if (w.role === 'sniper') s += `<circle cx="${x}" cy="${y}" r="${r + 3.5}" fill="none" stroke="${C.ink}" stroke-width="1.3" stroke-dasharray="2 2"/>`;
+  return s;
+}
+// token cũ: tròn xanh = sống/lên sàn; thoi đỏ = bị rút cạn; tròn rỗng xám = chưa biết
+function pastSym(x, y, st, r = 5.5) {
+  if (st === 'good') return `<circle cx="${x}" cy="${y}" r="${r}" fill="${C.good}" stroke="#fff" stroke-width="1.2"/>`;
+  if (st === 'bad') return `<rect x="${x - r * .85}" y="${y - r * .85}" width="${r * 1.7}" height="${r * 1.7}" transform="rotate(45 ${x} ${y})" fill="${C.bad}" stroke="#fff" stroke-width="1.2"/>`;
+  return `<circle cx="${x}" cy="${y}" r="${r - 1}" fill="#fff" stroke="${C.unk}" stroke-width="1.8"/>`;
+}
+function centerSym(x, y, r, sym) {
+  return `<circle cx="${x}" cy="${y}" r="${r + 6}" fill="none" stroke="${C.acc}" stroke-opacity=".25" stroke-width="5"/>`
+    + `<circle cx="${x}" cy="${y}" r="${r}" fill="${C.acc}"/>`
+    + `<text x="${x}" y="${y + 5}" text-anchor="middle" font-size="${r > 14 ? 15 : 10}" font-weight="800" fill="#fff">?</text>`
+    + (sym ? `<text x="${x}" y="${y + r + 20}" text-anchor="middle" font-size="12.5" font-weight="700" fill="${C.ink}">${esc(sym)}</text>` : '');
+}
+const svgBox = (w, h, inner) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`;
+
+// ===================== chú thích
+document.getElementById('legend').innerHTML = `
+  <div class="h">Token đang chấm</div><div class="h">Ví giao dịch token này (vòng trong)</div><div class="h">Token cũ, 7 ngày trước (vòng ngoài)</div>
+  <div>${svgBox(22, 22, centerSym(11, 11, 8, ''))}<span>Chưa biết kết cục: cần dự đoán</span></div>
+  <div>${svgBox(20, 20, walletSym(10, 10, 8, { deg: 4, good: .5, bad: .25 }))}<span>Vòng: <b style="color:var(--good)">xanh</b> = tỉ lệ token ví từng mua đã sống, <b style="color:var(--bad)">đỏ</b> = đã bị rút cạn</span></div>
+  <div>${svgBox(16, 16, pastSym(8, 8, 'good'))}<span>Đã sống / lên sàn trước lúc tạo</span></div>
+  <div>${svgBox(24, 8, `<line x1="0" y1="4" x2="20" y2="4" stroke="${C.acc}" stroke-width="2"/><path d="M18,0 L24,4 L18,8 z" fill="${C.acc}"/>`)}<span>Ví mua/bán token này</span></div>
+  <div>${svgBox(20, 20, walletSym(10, 10, 8, { deg: 0 }))}<span>Ví chưa từng thấy: không mang thông tin</span></div>
+  <div>${svgBox(16, 16, pastSym(8, 8, 'bad'))}<span>Đã bị rút cạn trước lúc tạo</span></div>
+  <div>${svgBox(24, 8, `<line x1="0" y1="4" x2="24" y2="4" stroke="${C.unk}" stroke-width="1.5"/>`)}<span>Ví từng chạm token cũ</span></div>
+  <div>${svgBox(20, 20, walletSym(10, 10, 8, { hub: true }))}<span>Bot / hub (chạm > 2.000 token): bị bỏ</span></div>
+  <div>${svgBox(16, 16, pastSym(8, 8, 'unknown'))}<span>Chưa có kết cục tại lúc tạo</span></div>
+  <div><span>Kích thước ví = SOL đã mua · <b>mờ</b> = chưa giao dịch tới mốc đang xem</span></div>
+  <div>${svgBox(44, 22, walletSym(11, 11, 6, { deg: 3, good: .3, bad: .4, role: 'creator' }) + walletSym(33, 11, 6, { deg: 3, good: .3, bad: .4, role: 'sniper' }))}<span>Khung vuông = ví tạo · viền chấm = sniper (≤ 2 s)</span></div>
+  <div><span>Thông tin chảy: <b>token cũ → ví → token đang chấm</b></span></div>`;
+
+// ===================== danh sách token
+const grpSel = document.getElementById('grp');
+grpSel.innerHTML = '<option value="">Tất cả nhóm</option>' + Object.entries(GROUP_VI).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+function renderList() {
+  const q = document.getElementById('q').value.trim().toLowerCase(), gsel = grpSel.value, ex = document.getElementById('explain').checked;
+  grpSel.style.display = ex ? '' : 'none';
+  const el = document.getElementById('list');
+  el.innerHTML = '';
+  let matches = 0;
+  D.tokens.forEach((tk, i) => {
+    if (ex && gsel && tk.group !== gsel) return;
+    if (q && !(`${tk.name} ${tk.symbol} ${tk.mint}`.toLowerCase().includes(q))) return;
+    matches++;
+    const d = document.createElement('button');
+    d.type = 'button';
+    d.dataset.token = i;
+    d.setAttribute('aria-pressed', String(cur === i));
+    d.className = 'tok' + (cur === i ? ' sel' : '');
+    const when = new Date(tk.created_ts * 1000).toISOString().slice(5, 16).replace('T', ' ');
+    d.innerHTML = `<div class="n">${esc(tk.name || tk.symbol || '(không tên)')}</div>
+      <div class="m">${esc(tk.symbol || '')} · ${when} UTC</div>
+      ${ex ? `<div><span class="tag">${GROUP_VI[tk.group] || tk.group}</span><span class="tag" style="color:${tk.label ? C.good : C.bad}">${tk.label ? 'sống' : 'không sống'}</span></div>` : ''}`;
+    d.onclick = event => {
+      const restoreFocus = document.activeElement === d;
+      select(i);
+      if (restoreFocus) el.querySelector('[data-token="' + i + '"]')?.focus({preventScroll: true});
+      if (event.detail && matchMedia('(max-width: 610px)').matches) {
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        document.querySelector('.graph-panel').scrollIntoView({behavior: reduced ? 'auto' : 'smooth'});
+      }
+    };
+    el.appendChild(d);
+  });
+  document.getElementById('listCount').textContent = matches + ' / ' + D.tokens.length;
+  if (!matches) el.innerHTML = '<div class="empty">Không tìm thấy token.</div>';
+}
+document.getElementById('q').oninput = renderList;
+grpSel.onchange = renderList;
+document.getElementById('explain').onchange = renderList;
+
+// ===================== thời gian
+document.getElementById('play').onclick = () => {
+  if (playing) return stopPlay();
+  let k = 0; setT(T[0]);
+  document.getElementById('play').textContent = '■ Dừng phát';
+  document.getElementById('play').setAttribute('aria-pressed', 'true');
+  playing = setInterval(() => { k++; if (k >= T.length) return stopPlay(); setT(T[k]); }, 2200);
+};
+function stopPlay() { if (playing) clearInterval(playing); playing = null; document.getElementById('play').textContent = '▶ Phát lại các mốc'; document.getElementById('play').setAttribute('aria-pressed', 'false'); }
+function setT(x) { prevT = t; t = x; applyTime(); drawTimeline(); renderPred(); }
+function select(i) { cur = i; revealed = false; stopPlay(); document.getElementById('predScroll').scrollTop = 0; t = '0'; prevT = null; layout(); renderList(); buildGraph(); applyTime(); drawTimeline(); renderPred(); }
+
+// thang thời gian căn bậc hai để giây đầu không bị dồn
+const tScale = (s, x0, x1) => x0 + (x1 - x0) * Math.sqrt(Math.min(300, Math.max(0, s)) / 300);
+function drawTimeline() {
+  const svg = document.getElementById('tl');
+  if (cur === null) { svg.innerHTML = ''; return; }
+  const W = svg.clientWidth || 600, x0 = 24, x1 = W - 24, y = 30;
+  let s = `<line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="#d9d7d0" stroke-width="4" stroke-linecap="round"/>`;
+  s += `<line x1="${x0}" y1="${y}" x2="${tScale(+t, x0, x1)}" y2="${y}" stroke="${C.acc}" stroke-width="4" stroke-linecap="round"/>`;
+  L.ws.forEach(w => {
+    const x = tScale(w.first_offset_s, x0, x1) + (w.jit || 0);
+    const col = w.hub || !w.deg ? C.unk : (w.good > w.bad ? C.good : w.bad > w.good ? C.bad : C.unk);
+    s += `<line x1="${x}" y1="${y - 13}" x2="${x}" y2="${y - 5}" stroke="${col}" stroke-width="2.2" opacity="${w.first_offset_s <= +t ? 1 : .35}"/>`;
+  });
+  T.forEach(x => {
+    const px = tScale(+x, x0, x1), on = x === t, done = +x <= +t;
+    s += `<g class="tbtn" role="button" tabindex="0" aria-label="${x} giây" aria-pressed="${on}" data-t="${x}"><circle cx="${px}" cy="${y}" r="${on ? 9 : 7}" fill="${done ? C.acc : '#fff'}" stroke="${C.acc}" stroke-width="2"/>
+      <text x="${px}" y="${y + 24}" text-anchor="middle" font-size="12" font-weight="${on ? 800 : 600}" fill="${on ? C.acc : C.muted}">${x} s</text>
+      <rect x="${px - 22}" y="${y - 16}" width="44" height="46" fill="transparent"/></g>`;
+  });
+  s += `<text x="${x0}" y="10" font-size="10.5" fill="${C.muted}">Vạch nhỏ = lúc từng ví giao dịch lần đầu (màu theo lịch sử ví)</text>`;
+  svg.innerHTML = s;
+  svg.querySelectorAll('.tbtn').forEach(g => {
+    const activate = () => {
+      const target = g.dataset.t, focused = document.activeElement === g;
+      stopPlay();
+      setT(target);
+      if (focused) svg.querySelector('[data-t="' + target + '"]').focus();
+    };
+    g.onclick = activate;
+    g.onkeydown = e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      activate();
+    };
+  });
+}
+
+// ===================== bố cục
+function layout() {
+  const tk = D.tokens[cur];
+  const order = { creator: 0, sniper: 1, late: 2 };
+  const ws = [...tk.wallets].sort((a, b) => order[a.role] - order[b.role] || a.first_offset_s - b.first_offset_s);
+  const ang = {};
+  ws.forEach((w, k) => { ang[w.id] = -Math.PI / 2 + 2 * Math.PI * k / ws.length; });
+  // vạch thời gian trùng giây thì xê dịch nhẹ
+  const seen = {};
+  ws.forEach(w => { const k = Math.round(w.first_offset_s); w.jit = ((seen[k] = (seen[k] || 0) + 1) - 1) * 2.5; });
+  const past = tk.past.map(p => {
+    const as = p.wallets.filter(id => id in ang).map(id => ang[id]);
+    let x = 0, y = 0; as.forEach(a => { x += Math.cos(a); y += Math.sin(a); });
+    return { ...p, a: as.length ? Math.atan2(y, x) : 0, nw: as.length };
+  }).filter(p => p.nw);
+  const sector = 2 * Math.PI / Math.max(ws.length, 1);
+  const byKey = {};
+  past.forEach(p => { const k = p.nw === 1 ? p.wallets.find(id => id in ang) : 'm' + Math.round(p.a / 0.12); (byKey[k] = byKey[k] || []).push(p); });
+  Object.values(byKey).forEach(g => {
+    const rank = { good: 0, bad: 1, unknown: 2 };
+    g.sort((a, b) => rank[a.status] - rank[b.status] || a.created_ts - b.created_ts);
+    const n = g.length, step = 0.075, span = Math.min(sector * 0.9, n * step), perRow = Math.max(1, Math.floor(span / step) || 1);
+    g.forEach((p, k) => {
+      const row = Math.floor(k / perRow), inRow = Math.min(perRow, n - row * perRow), j = k % perRow;
+      const s = inRow > 1 ? Math.min(span, inRow * step) : 0;
+      p.a = p.a - s / 2 + (inRow > 1 ? s * j / (inRow - 1) : 0);
+      p.tier = row;
+    });
+  });
+  L = { tk, ws, ang, past };
+}
+
+function buildGraph() {
+  const svg = document.getElementById('g');
+  const W = svg.clientWidth, H = svg.clientHeight, cx = W / 2, cy = H / 2 + 14;
+  const R = Math.min(W - 26, H - 72) / 2, r1 = R * 0.48;
+  const { tk, ws, ang, past } = L;
+  const tiers = Math.max(0, ...past.map(p => p.tier));
+  const r2 = Math.max(R * 0.72, R * 0.88 - tiers * 9);
+  const tierGap = Math.min(12, (R - r2) / Math.max(1, tiers));
+  const pos = {};
+  ws.forEach(w => { pos[w.id] = [cx + r1 * Math.cos(ang[w.id]), cy + r1 * Math.sin(ang[w.id])]; });
+  past.forEach(p => { const rr = r2 + p.tier * tierGap; pos['p' + p.id] = [cx + rr * Math.cos(p.a), cy + rr * Math.sin(p.a)]; });
+  const k = Math.min(1, (Math.PI * r1 / Math.max(ws.length, 1)) / 19);
+  const size = w => k * (w.hub ? 7 : 7 + Math.min(10, Math.log1p(w.buy_sol || 0) * 6));
+  const stCol = s => s === 'good' ? C.good : s === 'bad' ? C.bad : C.unk;
+  let s = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${C.acc}"/></marker></defs>`;
+  // vòng dẫn và nhãn
+  s += `<circle cx="${cx}" cy="${cy}" r="${r1}" fill="none" stroke="#ecebe6" stroke-width="1" stroke-dasharray="4 4"/>`;
+  s += `<circle cx="${cx}" cy="${cy}" r="${r2}" fill="none" stroke="#ecebe6" stroke-width="1" stroke-dasharray="4 4"/>`;
+  s += `<text class="ringlab" text-anchor="middle" x="${cx}" y="${cy + r1 + 30}">↑ ví giao dịch token này</text>`;
+  s += `<text class="ringlab" text-anchor="middle" x="${cx}" y="${Math.min(H - 6, cy + r2 + 34)}">↑ token cũ mà các ví đó từng chạm (7 ngày trước)</text>`;
+  // cạnh ví – token cũ (cong nhẹ)
+  past.forEach(p => p.wallets.forEach(id => {
+    if (!(id in pos)) return;
+    const [x1, y1] = pos[id], [x2, y2] = pos['p' + p.id];
+    const mx = (x1 + x2) / 2 + (cy - (y1 + y2) / 2) * 0.08, my = (y1 + y2) / 2 + ((x1 + x2) / 2 - cx) * 0.08;
+    s += `<path class="e ew" data-w="${id}" data-p="${p.id}" d="M${x1},${y1} Q${mx},${my} ${x2},${y2}" fill="none" stroke="${stCol(p.status)}" stroke-opacity=".5" stroke-width="1.1"/>`;
+  }));
+  // cạnh ví – token chấm (mũi tên vào tâm)
+  ws.forEach(w => {
+    const [x, y] = pos[w.id], d = Math.hypot(x - cx, y - cy), ux = (cx - x) / d, uy = (cy - y) / d;
+    const r0 = size(w) + 3, re = 24;
+    s += `<line class="e ec" data-w="${w.id}" x1="${x + ux * r0}" y1="${y + uy * r0}" x2="${cx - ux * re}" y2="${cy - uy * re}" stroke="${C.acc}" stroke-opacity=".55" stroke-width="1.6" marker-end="url(#arr)" ${w.role === 'creator' ? 'stroke-dasharray="5 3"' : ''}/>`;
+  });
+  // token cũ
+  past.forEach(p => { const [x, y] = pos['p' + p.id]; s += `<g class="n np hv" data-k="p:${p.id}" data-ws="${p.wallets.join(' ')}">${pastSym(x, y, p.status)}</g>`; });
+  // ví
+  ws.forEach(w => {
+    const [x, y] = pos[w.id];
+    s += `<g class="n nw hv" data-k="w:${w.id}" data-w="${w.id}"><circle class="pr" cx="${x}" cy="${y}" r="${size(w) + 2}" fill="none" stroke="${C.acc}" stroke-width="2" opacity="0"/>${walletSym(x, y, size(w), w)}</g>`;
+  });
+  s += centerSym(cx, cy, 18, tk.symbol || tk.name || '?');
+  svg.classList.remove('focus');
+  document.getElementById('tip').style.display = 'none';
+  svg.innerHTML = s;
+  document.getElementById('gtitle').textContent = `Đồ thị · ${tk.name || tk.symbol}`;
+  hookTips();
+}
+
+function applyTime() {
+  const svg = document.getElementById('g');
+  if (!L) return;
+  const tn = +t, pn = prevT == null ? -1 : +prevT;
+  const vis = new Set(L.ws.filter(w => w.first_offset_s <= tn).map(w => w.id));
+  const fresh = new Set(L.ws.filter(w => w.first_offset_s <= tn && w.first_offset_s > pn && pn >= 0).map(w => w.id));
+  svg.querySelectorAll('.nw').forEach(g => {
+    g.classList.toggle('off', !vis.has(g.dataset.w));
+    const pr = g.querySelector('.pr');
+    pr.classList.remove('pulse');
+    if (fresh.has(g.dataset.w)) { void pr.getBoundingClientRect(); pr.classList.add('pulse'); }
+  });
+  svg.querySelectorAll('.ec, .ew').forEach(e => e.classList.toggle('off', !vis.has(e.dataset.w)));
+  svg.querySelectorAll('.np').forEach(g => g.classList.toggle('off', !g.dataset.ws.split(' ').some(id => vis.has(id))));
+  const vw = L.ws.filter(w => vis.has(w.id));
+  const known = vw.filter(w => w.deg > 0 && !w.hub);
+  const nb = known.filter(w => w.bad > w.good).length, ng = known.filter(w => w.good > w.bad).length;
+  document.getElementById('gnote').innerHTML = `<span class="chip">Mốc <b>${t} s</b></span><span class="chip"><b>${vw.length}</b> ví đã giao dịch</span><span class="chip"><b>${known.length}</b> có lịch sử: <b style="color:var(--good)">${ng}</b> nghiêng tốt · <b style="color:var(--bad)">${nb}</b> nghiêng xấu</span>`;
+  document.getElementById('gcount').textContent = `${L.ws.length} ví · ${L.past.length} token cũ`;
+}
+
+// ===================== rê chuột
+function hookTips() {
+  const svg = document.getElementById('g'), tip = document.getElementById('tip'), wrap = tip.parentElement;
+  svg.querySelectorAll('.hv').forEach(el => {
+    el.onmouseenter = () => {
+      const [kind, id] = el.dataset.k.split(':');
+      svg.classList.add('focus');
+      if (kind === 'w') {
+        el.classList.add('hl');
+        svg.querySelectorAll(`[data-w="${id}"]`).forEach(e => e.classList.add('hl'));
+        svg.querySelectorAll('.np').forEach(g => { if (g.dataset.ws.split(' ').includes(id)) g.classList.add('hl'); });
+      } else {
+        el.classList.add('hl');
+        el.dataset.ws.split(' ').forEach(w => { svg.querySelectorAll(`[data-w="${w}"]`).forEach(e => { if (!e.classList.contains('ew') || e.dataset.p === id) e.classList.add('hl'); }); });
+      }
+    };
+    el.onmousemove = e => {
+      const [kind, id] = el.dataset.k.split(':');
+      let h;
+      if (kind === 'w') {
+        const w = L.ws.find(x => x.id === id);
+        const role = { creator: 'Ví tạo', sniper: 'Sniper (mua trong 2 giây đầu)', late: 'Người mua' }[w.role];
+        h = `<b>${role}</b> · ${id}…<br>Giao dịch lần đầu: giây ${w.first_offset_s}<br>SOL mua (≤ 300 s): ${(+w.buy_sol).toFixed(3)}${w.sold ? ' · đã bán' : ''}<br>`
+          + (w.hub ? `Bot / hub: đã chạm ${w.deg.toLocaleString('vi')} token (> 2.000) nên bị bỏ, điểm = 0`
+            : w.deg ? `Lịch sử 7 ngày: chạm ${w.deg} token, trong đó <b style="color:#7be3b4">${w.n_good} sống</b>, <b style="color:#ff9a90">${w.n_bad} bị rút cạn</b><br>Điểm tốt ${w.good.toFixed(2)} · điểm xấu ${w.bad.toFixed(2)}`
+              : 'Chưa từng thấy trong 7 ngày trước: không mang thông tin');
+      } else {
+        const p = L.past.find(x => x.id === id);
+        const st = { good: 'đã sống / lên sàn trước lúc token đang chấm được tạo', bad: 'đã bị rút cạn trước lúc token đang chấm được tạo', unknown: 'chưa có kết cục tại lúc đó (không dùng)' }[p.status];
+        h = `<b>Token cũ</b> · ${id}…<br>Tạo ${new Date(p.created_ts * 1000).toISOString().slice(5, 16).replace('T', ' ')} UTC<br>${st}<br>${p.wallets.length} ví của token đang chấm từng chạm nó`;
+      }
+      tip.innerHTML = h; tip.style.display = 'block';
+      const b = wrap.getBoundingClientRect();
+      tip.style.left = Math.max(8, Math.min(e.clientX - b.left + 14, b.width - tip.offsetWidth - 8)) + 'px';
+      tip.style.top = Math.max(8, Math.min(e.clientY - b.top + 14, b.height - tip.offsetHeight - 8)) + 'px';
+    };
+    el.onmouseleave = clearTip;
+    el.onpointerup = event => {
+      if (event.pointerType !== 'touch') return;
+      clearTip();
+      el.onmouseenter();
+      el.onmousemove(event);
+    };
+  });
+  svg.onpointerup = event => {
+    if (event.pointerType === 'touch' && !event.target.closest('.hv')) clearTip();
+  };
+
+  function clearTip() {
+    tip.style.display = 'none';
+    svg.classList.remove('focus');
+    svg.querySelectorAll('.hl').forEach(x => x.classList.remove('hl'));
+  }
+}
+
+// ===================== dự đoán
+const verdictOf = (p, thr) => p >= thr;
+function bar(label, p, thr, col, rank) {
+  const safe = verdictOf(p, thr);
+  const top = rank == null ? '–' : (100 - rank < 0.1 ? 'top <0.1%' : 'top ' + (100 - rank).toFixed(1) + '%');
+  return `<div class="row"><span><b style="color:var(--ink)">${label}</b></span><span>hạng ${top} trong ngày</span></div>
+    <div class="bar"><div class="fill" style="width:${Math.max(1, 100 * p)}%;background:${col}"></div>
+    <div class="thr" style="left:${100 * thr}%"></div><span class="val">${pct(p)}</span></div>
+    <div class="verdict ${safe ? 'safe' : 'risk'}">${safe ? '✓ Trên ngưỡng → đoán là sống' : '⚠ Dưới ngưỡng → cảnh báo rug'}</div>`;
+}
+function renderPred() {
+  const ps = document.getElementById('predSec');
+  if (cur === null) { ps.innerHTML = '<span class="hint">Chọn một token ở cột trái.</span>'; return; }
+  const tk = D.tokens[cur], th = D.meta.thresholds, p = tk.pred[t];
+  const open = q => q && q.open && q.second != null && q.main != null;
+  if (!open(p)) {
+    ps.innerHTML = `<h3>Xác suất sống 24 giờ · mốc ${t} s</h3><div class="closed">Đã đóng ở mốc này do token lên sàn hoặc quỹ còn ≤ 1% đỉnh. Mô hình chỉ chấm tại các mốc còn mở.</div>`;
+  } else {
+    const d = p.main - p.second;
+    ps.innerHTML = `<h3>Xác suất sống 24 giờ · mốc ${t} s</h3>
+      ${bar('Trust/Distrust (mô hình chính)', p.main, th.main[t], css('--main'), p.main_pct)}
+      <div style="height:12px"></div>
+      ${bar('XGB-Graph (thứ hai trên tập kiểm định)', p.second, th.second[t], css('--second'), p.second_pct)}
+      <div class="delta">Mô hình chính cho điểm <b>${d >= 0 ? 'cao' : 'thấp'} hơn ${Math.abs(100 * d).toFixed(1)} điểm %</b><br>
+      <span class="hint">Tỉ lệ sống trung bình ở mốc này: ${pct(D.meta.pos_rate_test[t])}. Vạch đen = ngưỡng chọn trên tập kiểm định, mỗi mô hình một ngưỡng.</span></div>`;
+  }
+  // dòng thời gian dự đoán
+  const cell = (q, thr, k) => !open(q) ? '<span class="pill na">đóng</span>' : `<span class="pill ${q[k] >= thr ? 'safe' : 'risk'}">${pct(q[k])}</span>`;
+  document.getElementById('tlSec').innerHTML = `<h3>Dự đoán qua các mốc</h3><table class="tlv"><tr><th>Mốc</th><th>Trust/Distrust</th><th>XGB-Graph</th></tr>`
+    + T.map(x => `<tr class="${x === t ? 'cur' : ''}"><td><button class="time-link" data-time="${x}" aria-pressed="${x === t}">${x} s</button></td><td>${cell(tk.pred[x], th.main[x], 'main')}</td><td>${cell(tk.pred[x], th.second[x], 'second')}</td></tr>`).join('')
+    + `</table><div class="hint" style="margin-top:4px"><span class="pill safe" style="min-width:0">xanh</span> = đoán sống · <span class="pill risk" style="min-width:0">đỏ</span> = cảnh báo rug</div>`;
+  document.querySelectorAll('.time-link').forEach(button => {
+    button.onclick = () => {
+      const target = button.dataset.time, focused = document.activeElement === button;
+      stopPlay();
+      setT(target);
+      if (focused) document.querySelector('[data-time="' + target + '"]').focus({preventScroll: true});
+    };
+  });
+  // vì sao
+  const mini = (lab, v, col) => `<div class="mini"><span>${lab}</span><span class="b"><i style="width:${Math.min(100, 100 * (v || 0))}%;background:${col}"></i></span><span style="text-align:right">${v == null ? '–' : (100 * v).toFixed(0) + '%'}</span></div>`;
+  const vis = L.ws.filter(w => w.first_offset_s <= +t), known = vis.filter(w => w.deg > 0 && !w.hub);
+  const buyers = known.filter(w => w.role !== 'creator'), avg = k => buyers.length ? buyers.reduce((a, w) => a + w[k], 0) / buyers.length : null;
+  document.getElementById('whySec').innerHTML = `<h3>Lịch sử của người mua (mốc ${t} s)</h3>
+    <div class="why">${buyers.length} người mua có lịch sử trong 7 ngày trước. Trung bình, trong số token họ từng chạm:</div>
+    ${mini('Đã sống', avg('good'), C.good)}${mini('Bị rút cạn', avg('bad'), C.bad)}
+    <div class="hint">Đây là tỉ lệ thô để đọc hình. Mô hình chính làm trơn tỉ lệ này và chỉ tính token cũ đã quá 24 giờ, nên điểm nó dùng sẽ khác.</div>`;
+  const f = v => v == null || Number.isNaN(v) ? '–' : (typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(3) : v);
+  const b = tk.base_feats[t] || {};
+  document.getElementById('bTbl').innerHTML = Object.keys(b).map(k => `<tr><td>${B_VI[k] || k}</td><td>${f(b[k])}</td></tr>`).join('');
+  const os = document.getElementById('outSec');
+  os.innerHTML = revealed
+    ? `<h3>Kết cục thật</h3><div class="outcome ${tk.label ? 'good' : 'bad'}">${tk.label ? 'Nhãn 1 · ' : 'Nhãn 0 · '}${OUT_VI[tk.outcome] || tk.outcome}</div>`
+    : `<button class="reveal" id="rv">Tiết lộ kết cục thật</button><div class="hint" style="margin-top:6px">Kết cục chỉ biết sau 1–24 giờ; mô hình không bao giờ thấy nó.</div>`;
+  const rv = document.getElementById('rv');
+  if (rv) rv.onclick = () => { revealed = true; renderPred(); };
+  const ag = D.meta.agree[t], nf = n => n.toLocaleString('vi');
+  document.getElementById('metaSec').innerHTML = `<h3 style="color:var(--ink)">Trên toàn bộ test phát triển, mốc ${t} s</h3>
+    <table class="tlv"><tr><th></th><th>Chỉ Trust/Distrust đúng</th><th>Chỉ XGB-Graph đúng</th></tr>
+    <tr><td>Token sống</td><td>${nf(ag.alive.main)}</td><td>${nf(ag.alive.second)}</td></tr>
+    <tr><td>Token không sống</td><td>${nf(ag.dead.main)}</td><td>${nf(ag.dead.second)}</td></tr></table>
+    <div style="margin-top:6px">${D.tokens.length} token bên trái được chọn để minh hoạ, không phải mẫu ngẫu nhiên. Hình vẽ các ví đã giao dịch, là đồ thị của mô hình chính; XGB-Graph dùng đồ thị nối thẳng token với token qua các ví chung. Test cuối không được dùng ở trang này.</div>`;
+}
+
+document.getElementById('legBtn').onclick = e => {
+  const lg = document.getElementById('legend');
+  lg.hidden = !lg.hidden;
+  e.currentTarget.setAttribute('aria-expanded', String(!lg.hidden));
+  e.currentTarget.textContent = lg.hidden ? 'Hiện chú thích' : 'Ẩn chú thích';
+  if (cur !== null) { buildGraph(); applyTime(); drawTimeline(); }
+};
+if (matchMedia('(max-width: 610px)').matches) {
+  document.getElementById('legend').hidden = true;
+  const button = document.getElementById('legBtn');
+  button.setAttribute('aria-expanded', 'false');
+  button.textContent = 'Hiện chú thích';
+}
+let rz;
+window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (cur !== null) { buildGraph(); applyTime(); drawTimeline(); } }, 150); });
+renderList();
+if (D.tokens.length) select(0);
+</script>
+</body>
+</html>
