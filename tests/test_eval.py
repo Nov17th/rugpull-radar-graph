@@ -107,3 +107,12 @@ def test_final_test_lock():
     with pytest.raises(SystemExit):
         require_unlock(lo, hi, True, "final", today=date(2026, 12, 21))
     require_unlock(lo, hi, True, "final", today=date(2026, 12, 22))
+
+
+def test_pair_subsets_split_creators_and_mayhem():
+    import pandas as pd
+    from src.evaluate import PAIR_SUBSETS
+    d = pd.DataFrame({"is_new_creator": [1, 0, 0, 1, 0], "mayhem": [0, 1, 0, 1, 1]})
+    n = {k: len(PAIR_SUBSETS[k](d)) for k in ("new_creator", "old_creator", "non_mayhem", "mayhem")}
+    assert n == {"new_creator": 2, "old_creator": 3, "non_mayhem": 2, "mayhem": 3}
+    assert PAIR_SUBSETS["mayhem"](d.drop(columns="mayhem")).empty
