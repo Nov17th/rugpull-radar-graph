@@ -61,7 +61,7 @@ labels live in a separate `labels_final.parquet`: after every feature table of t
 | `src/data/` | Loading, cleaning, labels |
 | `src/features/` | Features per checkpoint |
 | `src/graph/` | Wallet-token graph and score propagation |
-| `src/models/` | Baselines, main model, GNNs (`gbt.py`: shared GBT training loop; `rule.py`: floor rule) |
+| `src/models/` | Baselines, main model, GNNs (`gbt.py`: shared GBT training loop; `rule.py`: floor rule; `gnn.py`: GraphSAGE and BWGNN, needs torch) |
 | `src/eval.py`, `src/evaluate.py` | Metrics; evaluation of prediction files, block bootstrap |
 | `src/preds.py`, `src/lock.py` | Prediction file format; lock on the final test set |
 | `src/golden/` | Golden set: stratified sample, labels re-derived from the chain, blind review, scoring |
