@@ -15,7 +15,9 @@ Outputs in data/golden/<name>/ (data/ is never committed):
 
 Example (development test set, 24-27 Aug):
     python -m src.golden.sample --tokens data/processed/dev/tokens.parquet --name dev
-The final test set (21 Sep - 6 Oct) is locked until 22 Dec: --split final needs --unlock-test (src/lock.py).
+The final test set (21 Sep - 6 Oct) is locked until 22 Dec: --split final needs --unlock-test (src/lock.py). Its
+tokens table has no label column after scripts/split_final_labels.py; labels_final.parquet is joined back:
+    python -m src.golden.sample --tokens data/processed/final/tokens.parquet --split final --name final --unlock-test
 """
 import argparse
 import hashlib
@@ -69,11 +71,23 @@ def fetch_quote(lo: int, hi: int, out: Path) -> Path:
     return out
 
 
-def frame(con, tokens: Path, lo: int, hi: int, creates: Path | None) -> pd.DataFrame:
+def token_source(con, tokens: Path, labels: Path | None) -> str:
+    """SQL source for the tokens table. After scripts/split_final_labels.py the final tokens table keeps 12 columns
+    and the label columns live in labels_final.parquet: join it back (by default the file next to tokens)."""
     cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM '{tokens.as_posix()}'").fetchall()}
+    if "label" in cols:
+        return f"'{tokens.as_posix()}'"
+    labels = labels or tokens.with_name("labels_final.parquet")
+    if not labels.exists():
+        raise ValueError(f"{tokens} has no label column and {labels} does not exist")
+    return f"(SELECT * FROM '{tokens.as_posix()}' JOIN '{labels.as_posix()}' USING (mint))"
+
+
+def frame(con, src: str, lo: int, hi: int, creates: Path | None) -> pd.DataFrame:
+    cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {src}").fetchall()}
     missing = ({"mint", "label", "exclude"} | set(KEY_FIELDS) - {"is_mayhem_mode"}) - cols
     if missing:
-        raise ValueError(f"{tokens} lacks {sorted(missing)}")
+        raise ValueError(f"the tokens table lacks {sorted(missing)}")
     near = " OR ".join(f"coalesce({c}, false)" for c in NEAR_THRESHOLD.values())
     flags = ", ".join(f"coalesce({c}, false) AS near_{k}" for k, c in NEAR_THRESHOLD.items())
     quote = ""
@@ -83,14 +97,14 @@ def frame(con, tokens: Path, lo: int, hi: int, creates: Path | None) -> pd.DataF
     keep = [c for c in KEY_FIELDS if c in cols]
     df = con.execute(f"""
         SELECT mint, label, ({near}) AS near, {flags}, {', '.join(keep)}
-        FROM '{tokens.as_posix()}'
+        FROM {src}
         WHERE created_ts >= {lo} AND created_ts < {hi} AND NOT exclude {quote}
         ORDER BY mint""").df()
     if creates is not None:
         lost, other = con.execute(f"""
             SELECT count(*) FILTER (WHERE c.mint IS NULL),
                    count(*) FILTER (WHERE c.virtual_sol_reserves <> {SOL_VIRTUAL_RESERVE_0})
-            FROM '{tokens.as_posix()}' t LEFT JOIN '{creates.as_posix()}' c USING (mint)
+            FROM {src} t LEFT JOIN '{creates.as_posix()}' c USING (mint)
             WHERE t.created_ts >= {lo} AND t.created_ts < {hi} AND NOT t.exclude""").fetchone()
         if lost:
             raise ValueError(f"{lost:,} tokens of the window are missing from {creates}")
@@ -139,6 +153,8 @@ def sha256(path: Path) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tokens", type=Path, default=PROC / "tokens.parquet")
+    ap.add_argument("--labels", type=Path,
+                    help="label columns split off the tokens table (default: labels_final.parquet next to it)")
     ap.add_argument("--split", default="test", choices=["test", "val", "train", "final"])
     ap.add_argument("--name", required=True, help="output folder under data/golden/")
     ap.add_argument("--creates", type=Path, help="creates table with virtual_sol_reserves (old tokens tables)")
@@ -168,7 +184,8 @@ def main() -> None:
         creates = shared
     if creates is None:
         print("no creates table: assuming tokens.exclude already applies the quote rule (v1.0 pipeline)")
-    df = frame(con, a.tokens, lo, hi, creates)
+    src = token_source(con, a.tokens, a.labels)
+    df = frame(con, src, lo, hi, creates)
     smp, strata = draw(df, a.n_per_class, a.near_share, a.seed)
 
     smp.to_csv(out / "key.csv", index=False)
@@ -181,6 +198,7 @@ def main() -> None:
         "split": a.split, "window_utc": [lo, hi], "seed": a.seed, "n_per_class": a.n_per_class,
         "near_share": a.near_share, "near_threshold": NEAR_THRESHOLD,
         "tokens": str(a.tokens), "tokens_sha256": sha256(a.tokens),
+        "labels": None if src.startswith("'") else str(a.labels or a.tokens.with_name("labels_final.parquet")),
         "quote_rule": ("tokens.exclude" if creates is None
                        else f"{creates}: virtual_sol_reserves = {SOL_VIRTUAL_RESERVE_0}"),
         "frame_size": len(df), "drawn_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),

@@ -144,3 +144,40 @@ def test_bonding_curve_pda_matches_chain():
     assert chain.bonding_curve("GHbk78ueLt2hkx8vTJSJn4J1iYG8ZEWbW9o7cFcpump") == \
         "86VNT23iCKtXbGXTjANYeE2jWQSEpoJtpKGASDoxRjME"
     assert not chain.on_curve(chain.b58decode("DXq5koXPdMZPUt97gLcyNJSaBq7QkDU37kRZUTyT6Tdb"))
+
+
+def test_dedup_merges_identical_trades_in_one_transaction():
+    a = {"user": "w1", "is_buy": True, "sol": 0.5, "real_sol": 1.0}
+    rows = [a, dict(a, real_sol=1.5), dict(a, sol=0.6), dict(a, is_buy=False), dict(a, user="w2")]
+    out = evidence.dedup(rows)
+    assert len(out) == 4 and out[0]["real_sol"] == 1.0  # first copy kept
+
+
+def test_signatures_seek_past_window_end(monkeypatch):
+    rpc = chain.RPC(cache_dir=None)
+    asked = []
+    monkeypatch.setattr(rpc, "signature_at", lambda ts: asked.append(ts) or "SIG")
+    page = [{"signature": "s2", "slot": 2, "blockTime": 1_000 + 86_400 + 10, "err": None},  # after the end: dropped
+            {"signature": "s1", "slot": 1, "blockTime": 1_000 + 86_399, "err": None},
+            {"signature": "s0", "slot": 0, "blockTime": 999, "err": None}]
+    monkeypatch.setattr(rpc, "call", lambda method, params: page)
+    sigs, complete = rpc.signatures("addr", 1_000, 1_000 + 86_400)
+    assert asked == [1_000 + 86_400 + chain.SLOT_TOL_S]
+    assert [s["sig"] for s in sigs] == ["s1"] and complete
+
+
+def test_sample_joins_split_label_file(tmp_path):
+    import duckdb
+    tok = pd.DataFrame({"mint": ["a", "b"], "created_ts": [1, 2], "exclude": [False, False]})
+    lab = pd.DataFrame({"mint": ["a", "b"], "label": [0, 1]})
+    tok.to_parquet(tmp_path / "tokens.parquet")
+    lab.to_parquet(tmp_path / "labels_final.parquet")
+    con = duckdb.connect()
+    src = sample.token_source(con, tmp_path / "tokens.parquet", None)
+    assert con.execute(f"SELECT sum(label) FROM {src}").fetchone()[0] == 1
+    lab.to_parquet(tmp_path / "tokens.parquet")  # a table that still has its labels is read as is
+    assert sample.token_source(con, tmp_path / "tokens.parquet", None).startswith("'")
+    (tmp_path / "labels_final.parquet").unlink()
+    tok.to_parquet(tmp_path / "tokens.parquet")
+    with pytest.raises(ValueError):
+        sample.token_source(con, tmp_path / "tokens.parquet", None)
