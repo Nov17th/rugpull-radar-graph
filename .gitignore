@@ -3,6 +3,9 @@
 experiments/preds/
 experiments/models/
 experiments/*/cache/
+experiments/eda/
+demo/*.json
+demo/radar_demo*.html
 *.parquet
 *.duckdb
 
