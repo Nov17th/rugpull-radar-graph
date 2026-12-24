@@ -1,13 +1,13 @@
 """Directed, time-safe token-token graph for the graph baselines (XGB-Graph, GNN).
 
-Edge j -> i (j created before i) when one wallet traded both tokens, each within its first t seconds
-(the creator counts as trading at second 0). For each wallet, token i links only from the M most recent
-earlier tokens that wallet touched (within a 7-day window). A wallet that had already touched more than
-HUB_MAX tokens BEFORE is skipped; only past information is used.
+Edge j -> i when one wallet entered token i within its first t seconds, and entered token j earlier: within the first
+300 s of j, and during the 7 days before the hour in which i was created. The creator counts as entering at second 0.
+Each wallet links token i only from the M tokens that it entered last. Hub wallets, which entered more than HUB_MAX
+tokens during those 7 days, bring no edge. Before the limit M, the history of a wallet is therefore exactly the one
+that the main model reads (history_graph in src/graph/propagate.py): same tokens, same period, same hubs.
 
-Why there is no leakage: the features of j at checkpoint t exist at created_j + t <= created_i + t, and
-both wallet-token links happen before the scoring time of their token. Messages only flow from past to
-present, so a train node never receives information from a val/test node. Labels are not used.
+Why there is no leakage: j was created before i, so the features of j at checkpoint t exist when i is scored. Messages
+only flow from past to present, so a train node never receives information from a val/test node. Labels are not used.
 
 Output: data/processed/<preset>/token_graph_<t>s.npz with mint (node order), src, dst, w (shared wallets).
 --m-prev M (other than the default) writes token_graph_<t>s_m<M>.npz instead, so the default graph is kept.
@@ -17,6 +17,7 @@ Examples:
     python -m src.graph.token_graph --m-prev 20         # tuning on validation (scripts/compare_m_prev.py)
 """
 import argparse
+import os
 import time
 
 import duckdb
@@ -25,9 +26,10 @@ import pandas as pd
 
 from src.config import duck, CHECKPOINTS, OUT, TRADES_DIR
 
-M_PREV = 5  # chosen on validation (22 Dec) among 1, 2, 5, 10, 20, 50 with scripts/compare_m_prev.py
+M_PREV = int(os.environ.get("M_PREV", 5))  # chosen on validation among 1, 2, 5, 10, 20, 50 (scripts/compare_m_prev.py)
 WINDOW_S = 7 * 86_400
 HUB_MAX = 2000
+EARLY_S = 300  # a wallet belongs to the history of a token if it entered within this time
 
 
 def m_suffix(m_prev: int) -> str:
@@ -38,6 +40,7 @@ def m_suffix(m_prev: int) -> str:
 
 
 def load_edges(t_max: int) -> tuple[np.ndarray, pd.DataFrame]:
+    """(tokens in creation order, wallet-token links with the second at which the wallet entered the token)."""
     con = duck(duckdb.connect())
     tokens = (OUT / "tokens.parquet").as_posix()
     trades = (TRADES_DIR / "*.parquet").as_posix()
@@ -62,46 +65,44 @@ def load_edges(t_max: int) -> tuple[np.ndarray, pd.DataFrame]:
     return mints, e
 
 
+def wallet_history(e: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+    """(e sorted by wallet and entry time, first, end): rows first to end - 1 are what the wallet of a link entered
+    during the 7 days before the hour in which the token of that link was created."""
+    e = e.assign(entered=e.created_ts + e.off).sort_values(["w", "entered", "m"], ignore_index=True)
+    wallet = e.w.to_numpy(np.int64) << 32  # with a time added, it orders by wallet, then by time
+    entered = wallet + e.entered.to_numpy(np.int64)
+    hour = wallet + e.created_ts.to_numpy(np.int64) // 3600 * 3600
+    return e, np.searchsorted(entered, hour - WINDOW_S), np.searchsorted(entered, hour)
+
+
 def build(e: pd.DataFrame, t: int, m_prev: int = M_PREV) -> pd.DataFrame:
-    """Edges (src, dst, w = number of shared wallets), sorted by (src, dst).
+    """Edges (src, dst, w = number of shared wallets), sorted by (src, dst). e must hold every link up to EARLY_S.
 
-    Each link is stored as one int64 key src * n + dst, then sorted and counted: about 35 bytes per edge at
-    peak, against about 135 for the pandas version kept in tests/test_xgb_graph.py.
+    To save memory, each link is stored as one int64 key src * n + dst, then sorted and counted.
     """
-    d = e[e.off <= t].sort_values(["w", "m"], kind="stable").reset_index(drop=True)
-    prior = d.groupby("w").cumcount().to_numpy()
-    w, m, ts = d.w.to_numpy(), d.m.to_numpy(), d.created_ts.to_numpy()
+    e, first, end = wallet_history(e)
+    m = e.m.to_numpy(np.int64)
     n = int(m.max()) + 1 if len(m) else 1
+    links = np.flatnonzero((e.off.to_numpy() <= t) & (end - first <= HUB_MAX))
+    n_src = np.minimum(end - first, m_prev)[links]
 
-    def links():
-        """(lag, rows i that link from row i - lag) for lag = 1..m_prev."""
-        same = np.flatnonzero(prior <= HUB_MAX)  # rows of non-hub links
-        for lag in range(1, m_prev + 1):
-            # rows sorted by wallet: if row i - lag has the same wallet, so does every row in between,
-            # so the rows kept for lag are a subset of those kept for lag - 1
-            same = same[same >= lag]
-            same = same[w[same] == w[same - lag]]
-            if not len(same):
-                return
-            j = same - lag
-            yield lag, same[(ts[same] - ts[j] <= WINDOW_S) & (m[same] != m[j])]
-
-    keys = np.empty(sum(len(i) for _, i in links()), dtype=np.int64)  # first pass counts, second fills
+    keys = np.empty(n_src.sum(), dtype=np.int64)
     k = 0
-    for lag, i in links():
-        keys[k:k + len(i)] = m[i - lag].astype(np.int64) * n + m[i]
+    for back in range(1, m_prev + 1):
+        i = links[n_src >= back]
+        keys[k:k + len(i)] = m[end[i] - back] * n + m[i]
         k += len(i)
     keys.sort()
-    first = np.ones(len(keys), dtype=bool)  # first row of each distinct edge
-    np.not_equal(keys[1:], keys[:-1], out=first[1:])
-    start = np.flatnonzero(first)
-    del first
+    new = np.ones(len(keys), dtype=bool)  # first row of each distinct edge
+    np.not_equal(keys[1:], keys[:-1], out=new[1:])
+    start = np.flatnonzero(new)
+    del new
     w_edge = np.diff(start, append=len(keys))
     keys = keys[start]  # distinct edges
     del start
-    src = (keys // n).astype(m.dtype)
+    src = (keys // n).astype(e.m.dtype)
     keys %= n
-    return pd.DataFrame({"src": src, "dst": keys.astype(m.dtype), "w": w_edge}, copy=False)
+    return pd.DataFrame({"src": src, "dst": keys.astype(e.m.dtype), "w": w_edge}, copy=False)
 
 
 def main() -> None:
@@ -112,7 +113,7 @@ def main() -> None:
     a = ap.parse_args()
     suffix = m_suffix(a.m_prev)
     t0 = time.time()
-    mints, e = load_edges(max(a.checkpoints))
+    mints, e = load_edges(max(EARLY_S, *a.checkpoints))
     print(f"loaded {len(mints):,} tokens, {len(e):,} wallet-token links ({time.time() - t0:.0f}s)", flush=True)
     for t in a.checkpoints:
         g = build(e, t, a.m_prev)

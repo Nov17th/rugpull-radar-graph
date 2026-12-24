@@ -4,10 +4,10 @@ Reads the validation rows of experiments/preds/xgb_graph[_m<M>]_<tag>_<t>s.parqu
 prints the validation PR-AUC per checkpoint, for all tokens and for new creators. The development test set is not
 read.
 
-Values: the 1-2-5 series from 1 to 50, spaced on a log scale because in scripts/wallet_history.py each doubling of
-M adds about 6 to 10 points to the share of links whose whole history is linked, while the number of edges almost
-doubles. 1 is the smallest possible value; 50 is about the median number of earlier tokens per non-hub link
-(51 to 97, depending on the checkpoint).
+Values: the 1-2-5 series from 1, the smallest possible value, to 50. They were fixed from the output of
+scripts/wallet_history.py with the former rules of the graph. There, each doubling of M added about 6 to 10 points to
+the share of links whose whole history is linked and almost doubled the number of edges, hence the log scale, and 50
+was about the median number of earlier tokens per non-hub link (51 to 97, depending on the checkpoint).
 
 Rule, fixed before training: the one-standard-error rule (Hastie, Tibshirani and Friedman, The Elements of
 Statistical Learning, 2009). Score = all-token validation PR-AUC averaged over the checkpoints. Chosen = the
