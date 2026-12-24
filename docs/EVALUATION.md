@@ -36,7 +36,8 @@ Per model, checkpoint and subset (all tokens, new creators, non-mayhem, mayhem),
 Per pair `model:reference`: differences of PR-AUC and ROC-AUC with 95% intervals from a paired bootstrap over
 1-hour blocks (B = 1000), two-sided p-values (twice the smaller bootstrap tail, consistent with the 95% interval) with Holm correction over the four checkpoints (separately for all
 tokens and for new creators), the same differences for old creators (`is_new_creator = 0`) and for
-non-mayhem and mayhem tokens, robustness subsets (tokens with trades, no suspected self-graduation), and the
+non-mayhem and mayhem tokens, robustness subsets (tokens with trades, no suspected self-graduation, and on the final test set
+tokens created from 25 Sep, whose creators' history before 21-24 Sep touches the 18-20 Sep data gap), and the
 PR-AUC difference per week and per day.
 
 ## Training details shared by the GBT models

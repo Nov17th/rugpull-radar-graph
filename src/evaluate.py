@@ -34,6 +34,7 @@ import pandas as pd
 
 from src import preds
 from src.config import CHECKPOINTS, EXPERIMENTS, OUT
+from src.data.hf_files import parse_day
 from src.eval import DAY_S, SUBSETS, best_threshold, metrics
 from src.lock import require_unlock
 
@@ -244,6 +245,7 @@ PAIR_SUBSETS = {
     "non_mayhem": lambda d: d[d.mayhem == 0] if "mayhem" in d else d.iloc[0:0],
     "mayhem": lambda d: d[d.mayhem == 1] if "mayhem" in d else d.iloc[0:0],
     "no 0-trade tokens": lambda d: d[d.n_trades_24h > 0] if "n_trades_24h" in d else d.iloc[0:0],
+    "without 21-24 Sep": lambda d: d[d.created_ts >= parse_day("2026-09-25").timestamp()],
     "no suspected self-graduation": lambda d: d[~d.self_grad.fillna(False).astype(bool)] if "self_grad" in d
     else d.iloc[0:0],
 }
