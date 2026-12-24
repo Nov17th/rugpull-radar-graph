@@ -6,6 +6,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import pytest
+import scipy.sparse as sp
 
 import src.graph.token_graph as tg
 import src.models.gbt as gbt
@@ -13,6 +14,7 @@ import src.models.graph_common as gc
 import src.models.label_feats as lf
 import src.models.xgb_graph as xg
 import src.preds as preds
+from src.graph.propagate import history_graph, seed_snapshot
 from tests.test_gbt import SPLITS, features
 
 T = 60
@@ -79,42 +81,54 @@ def test_m_suffix():
 
 @pytest.mark.parametrize("m_prev,n_edges", [(1, 5), (3, 12), (5, 15)])
 def test_build_links_at_most_m_prev_earlier_tokens(m_prev, n_edges):
-    """One wallet trades six tokens in a row: token i links from the m_prev tokens just before it."""
-    e = pd.DataFrame({"w": 0, "m": np.arange(6), "created_ts": 1_000 + 60 * np.arange(6), "off": 0})
+    """One wallet trades a token every hour: token i links from the m_prev tokens just before it."""
+    e = pd.DataFrame({"w": 0, "m": np.arange(6), "created_ts": 1_000 + 3_600 * np.arange(6), "off": 0})
     g = tg.build(e, 60, m_prev)
     assert len(g) == n_edges
     assert (g.src < g.dst).all() and (g.dst - g.src <= m_prev).all()
 
 
 def reference_build(e, t, m_prev):
-    """The first pandas version of token_graph.build (simple, but needs several copies of every edge in memory)."""
-    d = e[e.off <= t].sort_values(["w", "m"], kind="stable").reset_index(drop=True)
-    prior = d.groupby("w").cumcount().to_numpy()
-    w, m, ts = d.w.to_numpy(), d.m.to_numpy(), d.created_ts.to_numpy()
-    out = []
-    for lag in range(1, m_prev + 1):
-        ok = np.zeros(len(d), dtype=bool)
-        ok[lag:] = (w[lag:] == w[:-lag]) & (ts[lag:] - ts[:-lag] <= tg.WINDOW_S) & (prior[lag:] <= tg.HUB_MAX)
-        idx = np.where(ok)[0]
-        out.append(pd.DataFrame({"src": m[idx - lag], "dst": m[idx]}))
-    g = pd.concat(out, ignore_index=True)
-    g = g[g.src != g.dst]
+    """The rule of token_graph.build, one link at a time, with the wallet history taken from the main model."""
+    ed = e.assign(ts=e.created_ts + e.off).sort_values(["ts", "w", "m"])
+    ed = {c: ed[c].to_numpy() for c in ("w", "m", "ts")}
+    pairs = []
+    for hour, links in e[e.off <= t].groupby(e.created_ts // 3600 * 3600):
+        B = history_graph(ed, hour, tg.WINDOW_S, tg.HUB_MAX, e.w.max() + 1, e.m.max() + 1)[0]
+        for i in links.itertuples():
+            past = e[(e.w == i.w) & e.m.isin(B[i.w].indices)]
+            past = past.assign(ts=past.created_ts + past.off).sort_values(["ts", "m"])
+            pairs += [(j, i.m) for j in past.m.tail(m_prev)]
+    g = pd.DataFrame(pairs, columns=["src", "dst"], dtype=e.m.dtype)
     return g.groupby(["src", "dst"], as_index=False).size().rename(columns={"size": "w"})
 
 
 @pytest.mark.parametrize("seed", range(5))
-def test_build_matches_the_reference(seed, monkeypatch):
-    """Random wallets, tokens, times and hubs: same edges, weights, order and dtypes as the reference."""
+def test_build_follows_the_history_of_the_main_model(seed, monkeypatch):
+    """Random wallets, tokens seconds to a day apart, entries exactly when an hour starts, and hubs."""
     rng = np.random.default_rng(seed)
-    monkeypatch.setattr(tg, "HUB_MAX", 4)
-    e = pd.DataFrame({"w": rng.integers(0, 20, 600), "m": rng.integers(0, 150, 600)}).drop_duplicates(["w", "m"])
-    # creation times follow the node order in the pipeline; here every third seed shuffles them too
-    ts = e.m.to_numpy() * 40_000 if seed % 3 else rng.integers(0, 20 * 86_400, len(e))
-    e = e.assign(m=e.m.astype(np.int32), created_ts=ts, off=rng.integers(0, 400, len(e)))
-    for m_prev in (1, 3, 5, 10, 50):
-        for t in (0, 60, 300):
-            got, want = tg.build(e, t, m_prev), reference_build(e, t, m_prev)
-            pd.testing.assert_frame_equal(got.reset_index(drop=True), want.reset_index(drop=True))
+    monkeypatch.setattr(tg, "HUB_MAX", 5)
+    e = pd.DataFrame({"w": rng.integers(0, 25, 900), "m": rng.integers(0, 150, 900)}).drop_duplicates(["w", "m"])
+    created = 1_000_000 // 3600 * 3600 - 60 + rng.choice([0, 60, 600, 3_600, 90_000], 150).cumsum()
+    e = e.assign(m=e.m.astype(np.int32), created_ts=created[e.m], off=rng.choice([0, 1, 60, 300], len(e)))
+    e = e.reset_index(drop=True)
+    _, first, end = tg.wallet_history(e)
+    assert 0 < (end - first > tg.HUB_MAX).mean() < 1
+    for t in (0, 60, 300):
+        for m_prev in (1, 3, 50):
+            pd.testing.assert_frame_equal(tg.build(e, t, m_prev), reference_build(e, t, m_prev))
+
+
+def test_history_covers_seven_days_and_ends_when_the_hour_starts():
+    """A token is created 100 s after an hour starts. The wallet entered its earlier tokens one second before the seven
+    days, on their first second, one second before the hour, and when it starts. Only the second and third count."""
+    hour = 3_600 * 3_000
+    e = pd.DataFrame({"w": 0, "m": range(5), "created_ts": [hour - tg.WINDOW_S - 201, hour - tg.WINDOW_S - 200,
+                                                            hour - 201, hour - 200, hour + 100],
+                      "off": [200, 200, 200, 200, 0]})
+    for t in (0, 60, 300):
+        g = tg.build(e, t)
+        assert list(g[g.dst == 4].src) == [1, 2]
 
 
 def test_m_prev_reads_its_own_graph_and_guards_scoring(dirs):
@@ -140,14 +154,66 @@ def test_m_prev_reads_its_own_graph_and_guards_scoring(dirs):
     assert n == (a.split == "test").sum()
 
 
+def test_known_outcomes_follow_the_rule_of_the_main_model(tmp_path, monkeypatch):
+    """Classes of 300 random neighbors at five hours, against seed_snapshot of the main model."""
+    monkeypatch.setattr(lf, "OUT", tmp_path)
+    rng, n, start = np.random.default_rng(0), 300, 500_000 * 3_600
+    created = start + 900 * np.arange(n)
+    drained, graduated, traded = rng.random(n) < 0.5, rng.random(n) < 0.2, rng.random(n) < 0.3
+    graduated_ts = np.where(graduated, created + rng.integers(6, 110_000, n), np.nan)
+    in_a_day = graduated_ts <= created + 86_400
+    tok = pd.DataFrame({
+        "mint": [f"t{k}" for k in range(n)], "created_ts": created, "graduated_ts": graduated_ts,
+        "label": (in_a_day | (~drained & traded)).astype(int), "exclude": rng.random(n) < 0.1, "grad_5s": False,
+        "drain_ts": np.where(drained, created + 3_600, np.nan),
+        "outcome_ts": np.where(in_a_day, graduated_ts, created + np.where(drained, 3_600, 86_400))})
+    hours = [start + 3_600 * k for k in (25, 40, 60, 74, 110)]
+    new = pd.DataFrame({"mint": [f"i{k}" for k in range(5)], "created_ts": [h + 59 for h in hours], "exclude": False})
+    nodes = pd.concat([tok, new])
+    nodes.to_parquet(tmp_path / "tokens.parquet")
+    A = np.zeros((n + 5, n + 5))
+    A[n:, :n] = 1  # every old token is a neighbor of the five new ones
+    W = lf.known_split(sp.csr_matrix(A), nodes.mint.to_numpy())
+    seen = np.zeros(5)
+    for k, h in enumerate(hours):
+        eligible, labels, _, recent, _ = seed_snapshot(tok, h, np.ones(n, dtype=bool))
+        got = {c: W[c][n + k].toarray().ravel()[:n] > 0 for c in W}
+        np.testing.assert_array_equal(got["bad"], labels[:, 0] > 0)
+        np.testing.assert_array_equal(got["good"], labels[:, 1] > 0)
+        np.testing.assert_array_equal(got["dead"], eligible & (labels.sum(axis=1) == 0))
+        np.testing.assert_array_equal(got["drain_24h"], recent > 0)
+        left_out = ~(got["good"] | got["bad"] | got["dead"] | got["unknown"])
+        assert not (left_out & eligible).any()
+        seen += [got[c].sum() for c in ("good", "bad", "dead", "drain_24h")] + [left_out.sum()]
+    assert (seen > 0).all()
+
+
+def test_label_features_of_one_token(tmp_path, monkeypatch):
+    """Five neighbors: one good, one bad, two dead (one of them with weight 2), one unknown."""
+    monkeypatch.setattr(lf, "OUT", tmp_path)
+    h, never = 500 * 3600, np.nan
+    old = h - 100_000
+    pd.DataFrame({"mint": list("abcdei"), "created_ts": [old, old, old, old, h - 7_200, h + 60], "exclude": False,
+                  "label": [1, 0, 0, 0, 0, 0],
+                  "outcome_ts": [old + 86_400, old + 3_600, old + 86_400, old + 86_400, h - 3_600, h + 3_660],
+                  "drain_ts": [never, old + 3_600, never, never, h - 3_600, never],
+                  "graduated_ts": never}).to_parquet(tmp_path / "tokens.parquet")
+    A = sp.csr_matrix((np.array([1.0, 1, 1, 2, 1]), (np.full(5, 5), np.arange(5))), shape=(6, 6))
+    f = lf.label_features(A, np.array(list("abcdei"), dtype=object), prior=0.1).iloc[5]
+    # unknown neighbor e has no neighbor of its own, so its estimate is the prior
+    expected = {"nbl_good_w": 1, "nbl_bad_w": 1, "nbl_drain_24h_w": 1, "nbl_known_frac": 5 / 6, "nbl_good_rate": 1 / 5,
+                "nbl_bad_rate": 1 / 5, "nbl_lp1": (1 + 0.1 + 0.1) / 7, "nbl_lp3": (1 + 0.1 + 0.1) / 7}
+    assert f.to_dict() == pytest.approx(expected)
+
+
 def test_wallet_history_counts_match_the_graph(monkeypatch):
     """scripts/wallet_history.py: sum of min(n_prev, M) over non-hub links = total edge weight of the graph."""
     spec = importlib.util.spec_from_file_location(
         "wallet_history", Path(__file__).resolve().parents[1] / "scripts" / "wallet_history.py")
     wh = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wh)
-    monkeypatch.setattr(tg, "HUB_MAX", 6)
     monkeypatch.setattr(wh, "HUB_MAX", 6)
+    monkeypatch.setattr(tg, "HUB_MAX", 6)
     rng = np.random.default_rng(1)
     m = np.repeat(np.arange(400), 4)
     e = pd.DataFrame({"w": rng.integers(0, 60, len(m)), "m": m, "created_ts": 1_000_000 + 3_000 * m,

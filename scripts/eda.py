@@ -272,8 +272,8 @@ def fig_graph(feats, out):
         q = np.percentile(deg[m], [25, 50, 75, 90])
         rows.append((t, int(m.sum()), A.nnz, (deg[m] > 0).mean(), *q))
         if t == 60:
-            Wg, Wb, _ = known_split(A, mints)
-            g, k = rowsum(Wg)[m], (rowsum(Wg) + rowsum(Wb))[m]
+            W = known_split(A, mints)
+            g, k = rowsum(W["good"])[m], sum(rowsum(W[c]) for c in ("good", "bad", "dead"))[m]
             near = d[m].assign(known=k, good=np.where(k > 0, g / np.maximum(k, 1e-12), np.nan))
         del A
     deg_t = pd.DataFrame(rows, columns=["t", "train_tokens", "edges_all", "linked_share", "p25", "median", "p75", "p90"])
