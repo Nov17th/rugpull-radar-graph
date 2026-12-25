@@ -62,17 +62,53 @@ Chạy lệnh nạp sau khi `http://127.0.0.1:15601/api/status` trả về `200 
 
 Khi cần dựng lại dữ liệu 4 ca từ nguồn, chạy `scripts.fetch_tv5_case_trades` và `scripts.build_tv5_report_cases build` với gói `TV4_graph_feats_SHARED_DEV_FINAL_l2_k1` (cửa sổ 7 ngày, ngưỡng hub 2.000, λ = 2, k = 1). Nguồn giao dịch dùng [Pumpfun v2, revision đã ghim](https://huggingface.co/datasets/Slinky21/Pumpfun_v2_dataset/tree/5e7101aa39db6d16b6f05335d1ec9e0be8d03bc4).
 
-## Replay TV5 qua Kafka, Spark và Elasticsearch
+## Chấm điểm theo luồng qua Kafka, Spark và Elasticsearch
 
-Job `scripts/replay_tv5_speed.py` đọc các bản ghi checkpoint từ Kafka bằng Spark Structured Streaming, suy luận bằng ba mô hình TV5 đã khóa của từng mốc và ghi vào một index Elasticsearch riêng cho mỗi lượt chạy. Bản ghi có khóa `mint`, mốc 0/30/60/300 giây, thời gian checkpoint theo dữ liệu lịch sử và thời gian thực lúc gửi. Spark lấy đặc trưng nền, đồ thị và nội dung từ snapshot dev đã đóng băng. Đối chiếu chỉ dùng điểm dev chính thức theo khóa mint và mốc, kiểm tra riêng cả ba seed với ngưỡng sai lệch tuyệt đối `1e-12`.
+`scripts/replay_stream.py` phát lại một ngày validation qua Kafka và chấm bằng mô hình chính. Mỗi lần tạo token, giao dịch và lần graduate là một tin nhắn, gửi theo đúng thứ tự đã xảy ra; sau mỗi giây có một tin báo hết giây. Cứ mỗi giây Spark lấy các tin mới, `src/stream.py` cập nhật trạng thái của các token dưới 300 giây tuổi, tính đặc trưng ở các mốc vừa kết thúc, chấm điểm rồi ghi vào Elasticsearch.
 
-Với Java 21, Python có `pyspark==4.1.2` và `confluent-kafka` cùng môi trường mô hình đã khóa, khởi động Kafka riêng và Elasticsearch cục bộ bằng hai file Compose trong `demo/`, rồi chạy:
+Hai phần được chuẩn bị trước ngày phát lại:
+
+- điểm ví theo từng giờ, tính từ giao dịch trước giờ đó như trong `src/graph/propagate.py`;
+- kết cục của token cũ, kèm thời điểm biết kết cục. Luồng chỉ dùng một kết cục sau thời điểm này.
+
+Cần Java 21, `pyspark==4.1.2`, `confluent-kafka` và các gói trong `requirements.txt`.
 
 ```bash
+export PROC_OUT=dev
+# 1. Dữ liệu của ngày phát lại (cần data/processed/trades từ 14/8 đến 23/8; bỏ qua nếu đã có thư mục stream_2026-08-22)
+python -m scripts.build_stream_inputs --day 2026-08-22
+# 2. Mô hình chính và điểm batch để đối chiếu
+python -m src.models.gbt --graph 1 --graph-suffix _mature_l2_exclude --name gbt_walletprop_check --tag dev
+# 3. Phát lại nhanh gấp 60 lần, khoảng 25 phút
 docker compose -f demo/compose.tv5-speed.yml up -d
-docker compose -f demo/compose.kibana.yml up -d
-SPARK_LOCAL_IP=127.0.0.1 PYSPARK_SUBMIT_ARGS='--master local[2] --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.2 pyspark-shell' \
-  python -m scripts.replay_tv5_speed --day 2026-08-22 --speed 3600
+docker compose -f demo/compose.kibana.yml up -d --wait elasticsearch
+python -m scripts.replay_stream --day 2026-08-22 --model gbt_walletprop_check_dev --speed 60
 ```
 
-Đồng hồ bắt đầu ngay lúc producer gửi bản ghi checkpoint và dừng khi Elasticsearch trả về xác nhận bulk thành công. Tốc độ `3600×` nén thời gian giữa các checkpoint lịch sử. Phép đo bao gồm Kafka, chờ micro-batch, tra snapshot, suy luận và ghi điểm. Công việc nhận giao dịch từ Solana, dựng đặc trưng từ sự kiện thô và đợi metadata thuộc phần trước bản ghi checkpoint, ngoài phạm vi của đồng hồ này.
+Kết quả in ra màn hình và lưu ở `data/processed/dev/stream_2026-08-22/replay_report.json`: số điểm, số điểm trùng với batch cho cả ba seed, và thời gian ở mỗi mốc. Thời gian tính từ tin báo hết giây của mốc đến khi Elasticsearch xác nhận đã lưu điểm, nên gồm Kafka, thời gian chờ micro-batch, tính đặc trưng, chấm điểm và lưu. Thời gian để một giao dịch đi từ Solana tới Kafka không nằm trong phép đo.
+
+### Dashboard cho token vừa lên sàn
+
+`scripts/replay_demo.py` phát lại 5 phút đầu của một token demo qua đúng luồng trên và đưa kết quả của mọi token tạo trong 5 phút đó lên dashboard (`scripts/live_dashboard.py`):
+
+- **Just launched**: tám token mới nhất, với rủi ro và kết luận sau giây đầu tiên.
+- **Predicted to survive so far**: các token đang được đoán sống qua 24 giờ ở mốc gần nhất. Các cột 30 giây, 60 giây, 5 phút được điền khi token tới mốc. Token bị rút cạn, đã graduate hoặc bị đoán lại là không sống thì ra khỏi danh sách.
+- **Wallets of one token**: các ví của token vừa bấm chọn, hoặc của token ghi trong lệnh nếu chưa bấm. Bỏ bộ lọc phía trên dashboard để quay lại.
+
+Kết luận dựa vào ngưỡng có MCC cao nhất trên validation ở từng mốc, như trong `src/eval.py`. `Δ risk` cần chấm lại một lần cho mỗi ví nên chỉ có ở token ghi trong lệnh và các token được đoán sống. Tên token do người tạo tự đặt và có tên phản cảm, nên ngoài 4 token demo, các token khác hiện bằng phần đầu của địa chỉ.
+
+```bash
+export PROC_OUT=dev
+# Dữ liệu ngày 25/8 (Marvin) và 27/8 (ba token còn lại); bỏ qua nếu đã có hai thư mục stream_2026-08-25, stream_2026-08-27
+python -m scripts.build_stream_inputs --day 2026-08-25
+python -m scripts.build_stream_inputs --day 2026-08-27
+docker compose -f demo/compose.tv5-speed.yml up -d
+docker compose -f demo/compose.kibana.yml up -d
+# Tạo index và dashboard mới; lệnh tự đợi Kibana lên. Chạy lại thì xóa kết quả cũ
+python -m scripts.replay_demo --install
+python -m scripts.replay_demo --token POOPINS --model gbt_walletprop_check_dev --speed 5
+```
+
+Mở [Rugpull Radar · live replay](http://127.0.0.1:15601/app/dashboards#/view/rugpull-radar-live) trước khi chạy lệnh cuối. Với `--speed 5`, từ lúc token được tạo đến mốc 5 phút mất khoảng một phút, chưa kể thời gian khởi động Spark; `--speed 1` là đúng tốc độ thật. Dashboard làm mới mỗi giây. Token đã bấm chọn vẫn được giữ, còn muốn bấm chọn mốc hoặc ví thì tạm dừng tự làm mới ở góc trên bên phải.
+
+Dashboard này chấm bằng mô hình chính nên không có dòng `GBT + graph + metadata`, và `Δ risk` khác với dashboard 4 ca ở trên, vốn tính bằng mô hình có metadata. Dashboard 4 ca vẫn giữ nguyên để dự phòng.
