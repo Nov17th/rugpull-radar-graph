@@ -7,7 +7,7 @@ The learner is the same as the GBT baseline (sklearn HistGradientBoosting, same 
 
 Train mode saves, next to the GBT models, the train statistics used to standardize the features (and the train
 label rate for --label-feats). Score mode (--load) reuses them and the saved models on another table without
-retraining: this is how the final test set is scored on 22 Dec. The graph of that table is built first with
+retraining: this is how the final test set is scored. The graph of that table is built first with
 src.graph.token_graph.
 
 --m-prev M trains on the graph built with `src.graph.token_graph --m-prev M` and adds _m<M> to the result

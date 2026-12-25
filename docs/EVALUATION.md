@@ -36,9 +36,9 @@ Per model, checkpoint and subset (all tokens, new creators, non-mayhem, mayhem),
 Per pair `model:reference`: differences of PR-AUC and ROC-AUC with 95% intervals from a paired bootstrap over
 1-hour blocks (B = 1000), two-sided p-values (twice the smaller bootstrap tail, consistent with the 95% interval) with Holm correction over the four checkpoints (separately for all
 tokens and for new creators), the same differences for old creators (`is_new_creator = 0`) and for
-non-mayhem and mayhem tokens, robustness subsets (tokens with trades, no suspected self-graduation, and on the final test set
-tokens created from 25 Sep, whose creators' history before 21-24 Sep touches the 18-20 Sep data gap), and the
-PR-AUC difference per week and per day.
+non-mayhem and mayhem tokens, robustness subsets (tokens with trades, no suspected self-graduation,
+and on the final test set tokens created from 25 Sep, because the creator history of tokens from 21-24 Sep covers part of
+the 18-20 Sep data gap), and the PR-AUC difference per week and per day.
 
 ## Training details shared by the GBT models
 
@@ -46,13 +46,13 @@ PR-AUC difference per week and per day.
   `l2_regularization` {0, 1}, chosen on validation PR-AUC with seed 0; seeds 0, 1, 2.
 - Early stopping (patience 30, at most 400 iterations) on the last day of the train range (20 Aug): the trees
   are fitted on 15-19 Aug and the number of iterations is chosen on later tokens, as in real use; the model is
-  then refitted on 15-20 Aug with that number of iterations (`--es last_day_refit`, default). On the pilot
-  development test set this matches the former random 10% split (PR-AUC differences within ±0.002, every 95%
+  then refitted on 15-20 Aug with that number of iterations (`--es last_day_refit`, default). On the first build of
+  the development data this matches the former random 10% split (PR-AUC differences within ±0.002, every 95%
   interval contains 0), while keeping the early-stopping day out of the fitted rows (`--es last_day`) loses
   0.003-0.007 PR-AUC at 0-60 s.
 - What the seed changes. With a fixed early-stopping day, the only random step left in the learner is the sample
   of 200,000 rows used to place the bin edges (sklearn's binning subsample), taken only when a fit has more rows.
-  On the pilot tables the early-stopping fits have 82-182 k rows, so the number of iterations is the same for
+  On that build the early-stopping fits have 82-182 k rows, so the number of iterations is the same for
   every seed; the refit has 221 k rows at 0 s and 100-182 k rows at 30-300 s, so the three seeds give identical
   models at 30-300 s and models that differ only by their bin edges at 0 s. Larger tables can cross 200 k rows
   at other checkpoints. The scores of the seeds are still averaged, but the spread over seeds is not an
@@ -83,28 +83,34 @@ PROC_OUT=dev python -m src.evaluate --tag dev --suffix _gnn --pairs gbt_baseline
 PROC_OUT=dev python -m src.models.rule --tag dev
 PROC_OUT=dev python -m src.models.gbt --tag dev
 PROC_OUT=dev python -m src.evaluate --tag dev --models rule_floor gbt_baseline
-PROC_OUT=dev python -m src.evaluate --tag dev --pairs gbt_graph_k1_v3:gbt_baseline --suffix _graph
+PROC_OUT=dev python -m src.models.gbt --graph 1 --graph-suffix _mature_l2_exclude --name gbt_walletprop --tag dev
+PROC_OUT=dev python -m src.evaluate --tag dev --pairs gbt_walletprop:gbt_baseline --suffix _graph
 ```
+
+The graph features of the main model (`gbt_walletprop`) must be generated first, see
+[GRAPH_PROPAGATION.md](GRAPH_PROPAGATION.md).
 
 `python scripts/simulate_final.py --src dev --tag dev` rehearses the final-test procedure on the development
 test set (labels separated, saved models, `--split final`) and checks it reproduces every number of the normal
 evaluation.
 
-## Final test set (22 Dec, once)
+## Final test set
 
 The final test set is locked (`src/lock.py`): any script touching 21 Sep - 6 Oct stops unless
 `--unlock-test` is given, and only from 22 Dec. Models are not retrained: they are the ones saved by the
-development run with the frozen configuration.
+development run with the frozen configuration. `docs/CONVENTIONS.md` (Test sets) names the models that were scored a
+second time.
 
 ```bash
-# each model owner, with the frozen configuration (example: feature-only GBT and the main model)
+# each model owner, with the frozen configuration (examples)
 PROC_OUT=final python -m src.models.gbt --load gbt_baseline_dev --tag final --unlock-test
-PROC_OUT=final python -m src.models.gbt --load gbt_graph_k1_v3_dev --graph 1 --graph-suffix _v3 --tag final --unlock-test
+PROC_OUT=final python -m src.models.xgb_graph --load xgb_graph_dev --tag final --unlock-test
 PROC_OUT=final python -m src.models.rule --tag final --final --val-from rule_floor_dev --unlock-test
 
 # then the evaluation, labels joined from data/processed/final/labels_final.parquet
 PROC_OUT=final python -m src.evaluate --tag final --split final --unlock-test \
-    --models rule_floor gbt_baseline gbt_graph_k1_v3 --pairs gbt_graph_k1_v3:gbt_baseline
+    --models rule_floor gbt_baseline xgb_graph gbt_walletprop \
+    --pairs xgb_graph:gbt_baseline gbt_walletprop:gbt_baseline gbt_walletprop:xgb_graph
 ```
 
 When the prediction files come from several machines, copy them all into `experiments/preds/` and run the

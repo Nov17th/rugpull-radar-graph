@@ -3,15 +3,16 @@
 **Early Rug-Pull Detection for New Memecoin Tokens via Wallet-Token Link Analysis**
 
 Within the first seconds to five minutes after a new memecoin token is created on Pump.fun
-(Solana), the radar scores whether the token will survive its first 24 hours or be rugged.
+(Solana), the radar scores how likely the token is to survive its first 24 hours.
 
 Rug pulls behave like web spam: coordinated wallets buy into new tokens the way link farms
 boost spam pages. The main method propagates trust and distrust from tokens with known
-outcomes to new tokens through their shared buyer wallets (seeded TrustRank / BadRank,
-extensions of PageRank). It is compared with:
+outcomes to new tokens through the wallets they share, both creators and early traders
+(seeded TrustRank / BadRank, extensions of PageRank). It is compared with:
 
 - a feature-only gradient-boosting baseline,
 - plain PageRank and HITS on the same graph,
+- XGB-Graph, gradient boosting on the features of a token and of its neighbors in a token-token graph,
 - graph neural networks (GraphSAGE, BWGNN).
 
 ## Data
@@ -45,15 +46,17 @@ python -m src.run_all --only features gbt_base
 (`experiments/eval_<tag>.md`). Evaluation, prediction files and the procedure for the final test set are
 described in `docs/EVALUATION.md`.
 
-For TV5 metadata features, the validation comparison and the Kibana replay, see [docs/TV5.md](docs/TV5.md).
+For metadata features, their comparison on validation, scoring on an event stream and the Kibana dashboards, see
+[docs/TV5.md](docs/TV5.md).
 
-Mature-seed graph generation and validation-only comparisons are explicit commands while the
-graph configuration is being selected; see `docs/GRAPH_PROPAGATION.md`. They reuse the shared GBT,
-retain the activity-only controls, and do not evaluate the development or final test sets during tuning.
+The main model (`gbt_walletprop`) is the shared GBT with the graph features of the configuration in
+`src/graph/selected_dev.json`. This configuration was selected on validation only. The commands that generate the
+features and compare configurations are in `docs/GRAPH_PROPAGATION.md`.
 
-Outputs go to `data/processed/<preset>/` (or `data/processed/$PROC_OUT/`). The final test set is scored once, on 22 Dec; until then its
-labels live in a separate `labels_final.parquet`: after every feature table of the final preset is built
-(graph features included), run `python scripts/split_final_labels.py final`. See `docs/CONVENTIONS.md` and `docs/DATA_GAPS.md`.
+Outputs go to `data/processed/<preset>/` (or `data/processed/$PROC_OUT/`). The labels of the
+final test set live in a separate `labels_final.parquet`: after every feature table of the final preset is built
+(graph features included), run `python scripts/split_final_labels.py final`. `docs/CONVENTIONS.md` says when and how
+often the final test set was scored; see also `docs/DATA_GAPS.md`.
 
 ## Layout
 
@@ -67,12 +70,24 @@ labels live in a separate `labels_final.parquet`: after every feature table of t
 | `src/eval.py`, `src/evaluate.py` | Metrics; evaluation of prediction files, block bootstrap |
 | `src/preds.py`, `src/lock.py` | Prediction file format; lock on the final test set |
 | `src/golden/` | Golden set: stratified sample, labels re-derived from the chain, blind review, scoring |
+| `src/error_analysis.py` | Errors of a model by outcome type, and its gain by number of early traders |
+| `scripts/wallet_history.py`, `scripts/compare_m_prev.py` | Choice of `M_PREV`, the number of earlier tokens per wallet in the token graph |
+| `scripts/check_final_graph.py` | Recomputes the neighbors of random final tokens with separate code |
+| `scripts/explain_*.py` | Diagnosis of the results of XGB-Graph and of the main model; no reported score changes |
+| `src/data/metadata_http.py`, `src/data/crawl_metadata.py`, `scripts/crawl_official_metadata.py` | Token metadata: addresses, download, content features |
+| `scripts/run_tv5_official.py`, `scripts/analyze_tv5_report.py`, `scripts/compare_tv5_missing_metadata.py` | Content features added to the main model, compared on validation |
+| `src/stream.py`, `scripts/build_stream_inputs.py`, `scripts/replay_stream.py` | Main model on an event stream (Kafka, Spark, Elasticsearch), compared with the batch scores |
+| `scripts/replay_demo.py`, `scripts/live_dashboard.py` | Kibana dashboard of new tokens while a past day is replayed |
+| `scripts/build_tv5_report_cases.py`, `scripts/tv5_kibana_panel.py` | Kibana dashboard of four example tokens |
 | `scripts/eda.py` | Figures that describe the data (volume, labels, exclusions, creators, early wallets, graph) |
-| `demo/` | Offline page: pick a token, see its wallet graph and the scores of two models (`build.py`) |
+| `demo/` | Offline page: pick a token, see its wallet graph and the scores of two models (`build.py`); Docker files for Kafka, Elasticsearch and Kibana |
 | `tests/` | Unit tests |
 | `docs/CONVENTIONS.md` | Shared definitions (labels, checkpoints, splits, metrics) |
 | `docs/EVALUATION.md` | Prediction files, metrics, final test procedure |
-| `docs/GOLDEN_SET.md` | Golden set: design, review guide, reporting |
+| `docs/GOLDEN_SET.md` | Golden set: design, review guide, results |
+| `docs/GRAPH_PROPAGATION.md` | Wallet scores: definitions, generation, comparisons |
+| `docs/DATA_GAPS.md` | Gaps and anomalies in the data, and how they are handled |
+| `docs/TV5.md` | Metadata features, stream scoring, dashboards (in Vietnamese) |
 
 ## Contributing
 
