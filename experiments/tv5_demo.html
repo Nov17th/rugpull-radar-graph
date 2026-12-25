@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TV5 · Replay metadata</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17283d;
+      --muted: #52637a;
+      --line: #dce6ee;
+      --teal: #087d78;
+      --purple: #603fb9;
+      --paper: #f2f6fa;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, select { font: inherit; }
+    button, select, summary { cursor: pointer; }
+    :focus-visible { outline: 3px solid #9975ff; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .hero { background: #132239; color: #fff; border-bottom: 4px solid #4cc6ad; }
+    .wrap { max-width: 1160px; padding: 0 30px; margin: auto; }
+    .hero .wrap { padding-top: 32px; padding-bottom: 36px; }
+    .context { margin: 0 0 9px; color: #95dbc9; font-size: 0.80rem; font-weight: 750; letter-spacing: .06em; }
+    h1 { margin: 0; font-size: clamp(1.9rem, 4.3vw, 3.4rem); font-weight: 740; letter-spacing: -.044em; line-height: 1.12; }
+    .intro { margin: 11px 0 0; color: #c7d7e9; font-size: 1rem; }
+    main { padding-top: 24px !important; padding-bottom: 35px !important; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 5px 18px #1b385710; }
+    .controls { padding: 17px 20px; margin-bottom: 16px; }
+    .columns { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr); gap: 16px; }
+    .select-line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    label { font-weight: 700; font-size: .9rem; }
+    select { padding: 8px 36px 8px 11px; border-radius: 8px; border: 1px solid #bac8d9; background: #fff; color: var(--ink); }
+    .play { margin-left: auto; border: 1px solid #fff0; background: #264475; color: white; padding: 9px 14px; border-radius: 8px; font-weight: 700; }
+    .play:hover { background: #182e54; }
+    .mint { color: var(--muted); font-size: .82rem; margin: 9px 0 0; overflow-wrap: anywhere; }
+    .mint code { color: #2a456a; font-size: .83rem; }
+    .pane { padding: 19px 20px; min-width: 0; }
+    h2 { margin: 0 0 11px; font-size: 1.13rem; letter-spacing: -.015em; }
+    .steps { display: flex; gap: 7px; margin-bottom: 13px; }
+    .steps button { border: 1px solid #cdd9e6; border-radius: 8px; color: #304669; background: #fff; font-weight: 700; padding: 6px 10px; min-width: 50px; }
+    .steps button[aria-pressed="true"] { color: #fff; border-color: #345286; background: #345286; }
+    .scores { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .score { background: #f6fafc; padding: 9px 11px 8px; border-radius: 10px; border-left: 3px solid var(--teal); }
+    .score.content { border-color: var(--purple); }
+    .score span { display: block; color: var(--muted); font-size: .78rem; font-weight: 640; }
+    .score strong { color: var(--teal); display: block; font-size: 1.64rem; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+    .score.content strong { color: var(--purple); }
+    .delta { color: #344b6a; margin: 9px 0 0; font-size: .82rem; min-height: 19px; }
+    canvas { display: block; width: 100%; height: 210px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 13px; font-size: .76rem; color: var(--muted); margin: 0 0 5px; }
+    .legend span::before { content: ""; width: 18px; height: 3px; vertical-align: middle; display: inline-block; margin-right: 5px; background: var(--teal); }
+    .legend .leg-content::before { background: var(--purple); }
+    .side { display: grid; gap: 16px; align-content: start; }
+    .detail { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 7px 10px; margin: 0; font-size: .86rem; }
+    .detail dt { color: var(--muted); min-width: 0; }
+    .detail dd { margin: 0; font-weight: 680; text-align: right; }
+    .state { color: var(--teal); }
+    .state.missing { color: #835303; }
+    hr { border: 0; margin: 12px 0; border-top: 1px solid var(--line); }
+    .small { font-size: .77rem; color: var(--muted); margin: 9px 0 0; }
+    details { font-size: .83rem; color: var(--muted); margin-top: 11px; border-top: 1px solid var(--line); padding-top: 8px; }
+    summary { color: #343a69; font-weight: 650; }
+    details p { margin: 6px 0 0; }
+    @media (max-width: 760px) {
+      .columns { grid-template-columns: 1fr; }
+      .wrap { padding-left: 15px; padding-right: 15px; }
+      .hero .wrap { padding-top: 21px; padding-bottom: 24px; }
+      .play { margin-left: 0; }
+      .controls, .pane { padding: 14px; }
+    }
+    @media print { .wrap { padding: 0; } .card { box-shadow: none; break-inside: avoid; } .play { display: none; } }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <p class="context">Web Mining · TV5</p>
+      <h1>Metadata thay đổi điểm ra sao?</h1>
+      <p class="intro">Đối chiếu hai mô hình trên token validation tại 0, 30, 60 và 300 giây.</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="card controls" aria-label="Chọn token và điều khiển replay">
+      <div class="select-line">
+        <label for="token">Token minh họa</label>
+        <select id="token"></select>
+        <button id="play" class="play" type="button">Phát lại (20×)</button>
+      </div>
+      <p id="mint" class="mint"></p>
+    </section>
+    <div class="columns">
+      <section class="card pane" aria-labelledby="score-title">
+        <h2 id="score-title">Điểm sống sót theo mốc</h2>
+        <div class="steps" id="steps" role="group" aria-label="Mốc chấm"></div>
+        <div class="scores" aria-live="polite">
+          <div class="score"><span>GBT + đồ thị</span><strong id="score-graph"></strong></div>
+          <div class="score content"><span>GBT + đồ thị + metadata</span><strong id="score-content"></strong></div>
+        </div>
+        <p class="delta" id="delta"></p>
+        <canvas id="chart" role="img" aria-label="Đồ thị hai điểm dự đoán qua bốn mốc"></canvas>
+        <div class="legend"><span>Đồ thị</span><span class="leg-content">Đồ thị + metadata</span></div>
+      </section>
+      <aside class="side" aria-label="Đặc trưng đầu vào">
+        <section class="card pane" aria-labelledby="metadata-title">
+          <h2 id="metadata-title">Metadata và URI gốc</h2>
+          <dl class="detail" id="metadata"></dl>
+          <details id="outcome"><summary>Xem nhãn sau 24 giờ trên dev</summary><p id="outcome-text"></p></details>
+        </section>
+        <section class="card pane" aria-labelledby="graph-title">
+          <h2 id="graph-title">Đồ thị tại mốc đã chọn</h2>
+          <dl class="detail" id="graph"></dl>
+          <p class="small">p95 replay đo trên file đặc trưng đã tính, ở 400 token validation mỗi mốc.</p>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <script type="application/json" id="tv5-data">{"checkpoints": [0, 30, 60, 300], "cases": [{"mint": "Gm5QWEuEpY2NuVG9CcPSeWBwJrSWDuLV8qN9KXDzpump", "title": "Có metadata · sống sót", "label": 1, "date": "22/08/2026 00:00:02 UTC", "available": true, "host": "ipfs.io", "signals": {"Mô tả": true, "X": false, "Website": true, "Telegram": false}, "templateMatches": 0, "steps": [{"t": 0, "scoreGraph": 0.11028605660225081, "scoreContent": 0.1251692452712459, "knownWallets": 0, "knownBuyerFraction": 0.0, "p95": 3.7951336499999995}, {"t": 30, "scoreGraph": 0.13495957930225916, "scoreContent": 0.1234497342965762, "knownWallets": 1, "knownBuyerFraction": 0.25, "p95": 2.72125145}, {"t": 60, "scoreGraph": 0.16162867683052512, "scoreContent": 0.13174083997596456, "knownWallets": 1, "knownBuyerFraction": 0.25, "p95": 2.7544035499999997}, {"t": 300, "scoreGraph": 0.22522076003516675, "scoreContent": 0.20236219021322407, "knownWallets": 1, "knownBuyerFraction": 0.25, "p95": 2.5982743499999996}]}, {"mint": "AvA6orqjerQgkXbVMZszp1EZFxKEmkmYTmRWEaqspump", "title": "Có metadata · không sống sót", "label": 0, "date": "22/08/2026 00:00:18 UTC", "available": true, "host": "ipfs.io", "signals": {"Mô tả": false, "X": true, "Website": true, "Telegram": false}, "templateMatches": 0, "steps": [{"t": 0, "scoreGraph": 0.06536577458011189, "scoreContent": 0.04538602718044201, "knownWallets": 2, "knownBuyerFraction": 0.5, "p95": 3.7951336499999995}, {"t": 30, "scoreGraph": 0.16105162553706445, "scoreContent": 0.09748154651476389, "knownWallets": 6, "knownBuyerFraction": 0.6, "p95": 2.72125145}, {"t": 60, "scoreGraph": 0.15294304407172588, "scoreContent": 0.10183614829934996, "knownWallets": 6, "knownBuyerFraction": 0.5454545454545454, "p95": 2.7544035499999997}, {"t": 300, "scoreGraph": 0.1395951955079269, "scoreContent": 0.16625915363153676, "knownWallets": 8, "knownBuyerFraction": 0.6153846153846154, "p95": 2.5982743499999996}]}, {"mint": "251mN2ftXidvELrPseXGKXZBuYrGV35vhrTtg9Expump", "title": "Thiếu metadata", "label": 0, "date": "22/08/2026 00:00:06 UTC", "available": false, "host": "HTTP khác", "signals": {"Mô tả": null, "X": null, "Website": null, "Telegram": null}, "templateMatches": null, "steps": [{"t": 0, "scoreGraph": 0.00929983475687671, "scoreContent": 0.0073143242801740485, "knownWallets": 1, "knownBuyerFraction": null, "p95": 3.7951336499999995}, {"t": 30, "scoreGraph": 0.006419503226294948, "scoreContent": 0.003960319426832047, "knownWallets": 2, "knownBuyerFraction": 1.0, "p95": 2.72125145}, {"t": 60, "scoreGraph": 0.0033520389107283832, "scoreContent": 0.004499587441294858, "knownWallets": 2, "knownBuyerFraction": 1.0, "p95": 2.7544035499999997}, {"t": 300, "scoreGraph": 0.009500951275941971, "scoreContent": 0.007835637563875694, "knownWallets": 2, "knownBuyerFraction": 1.0, "p95": 2.5982743499999996}]}]}</script>
+  <script>
+    const data = JSON.parse(document.getElementById("tv5-data").textContent);
+    const $ = id => document.getElementById(id);
+    const ui = {token: $("token"), steps: $("steps"), play: $("play"), chart: $("chart")};
+    const four = new Intl.NumberFormat("vi-VN", {minimumFractionDigits: 4, maximumFractionDigits: 4});
+    const pct = new Intl.NumberFormat("vi-VN", {style: "percent", maximumFractionDigits: 1});
+    const ms = new Intl.NumberFormat("vi-VN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    let index = 0, started = null, frame = null;
+    const current = () => data.cases[Number(ui.token.value)];
+
+    function field(title, value, className) {
+      const name = document.createElement("dt");
+      const val = document.createElement("dd");
+      name.textContent = title;
+      val.textContent = value;
+      if (className) val.className = className;
+      return [name, val];
+    }
+
+    function renderToken() {
+      const item = current();
+      const mint = document.createElement("code");
+      mint.textContent = item.mint;
+      $("mint").replaceChildren(mint, document.createTextNode(" · " + item.date));
+      $("metadata").replaceChildren(
+        ...field("Trạng thái lịch sử", item.available ? "Có metadata" : "Thiếu metadata", item.available ? "state" : "state missing"),
+        ...field("Nhóm host", item.host),
+        ...field("Tên trùng mẫu 24 giờ", item.templateMatches ?? "Thiếu"),
+        ...Object.entries(item.signals).flatMap(([title, value]) => field(title, value === null ? "Thiếu" : value ? "Có" : "Không"))
+      );
+      $("outcome").open = false;
+      $("outcome-text").textContent = item.label ? "Nhãn quan sát: sống sót." : "Nhãn quan sát: không sống sót.";
+    }
+
+    function draw() {
+      const rect = ui.chart.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const ratio = window.devicePixelRatio || 1;
+      ui.chart.width = Math.round(rect.width * ratio);
+      ui.chart.height = Math.round(rect.height * ratio);
+      const context = ui.chart.getContext("2d");
+      context.scale(ratio, ratio);
+      const left = 44, right = rect.width - 15, top = 17, bottom = rect.height - 28;
+      const all = current().steps;
+      const visible = started === null ? all : all.slice(0, index + 1);
+      const high = Math.min(1, Math.max(.2, Math.ceil(Math.max(...all.flatMap(row => [row.scoreGraph, row.scoreContent])) * 12) / 10));
+      const x = i => left + i * (right - left) / (all.length - 1);
+      const y = value => bottom - (bottom - top) * value / high;
+      context.font = '11px system-ui, sans-serif';
+      context.fillStyle = '#52637a';
+      for (let tick = 0; tick <= 4; tick++) {
+        const value = high * tick / 4;
+        context.strokeStyle = '#e3eaf1';
+        context.lineWidth = 1;
+        context.beginPath(); context.moveTo(left, y(value)); context.lineTo(right, y(value)); context.stroke();
+        context.textAlign = 'right'; context.textBaseline = 'middle';
+        context.fillText(value.toLocaleString('vi-VN', {maximumFractionDigits: 2}), left - 7, y(value));
+      }
+      context.strokeStyle = '#abbad4';
+      context.setLineDash([4, 5]);
+      context.beginPath(); context.moveTo(x(index), top); context.lineTo(x(index), bottom); context.stroke();
+      context.setLineDash([]);
+      for (const [key, color] of [['scoreGraph', '#087d78'], ['scoreContent', '#603fb9']]) {
+        context.strokeStyle = color;
+        context.lineWidth = 2.5;
+        context.beginPath();
+        visible.forEach((row, i) => i ? context.lineTo(x(i), y(row[key])) : context.moveTo(x(i), y(row[key])));
+        context.stroke();
+        context.fillStyle = color;
+        visible.forEach((row, i) => {
+          context.beginPath(); context.arc(x(i), y(row[key]), i === index ? 5 : 3.4, 0, Math.PI * 2); context.fill();
+        });
+      }
+      context.fillStyle = '#52637a';
+      context.textAlign = 'center'; context.textBaseline = 'top';
+      all.forEach((row, i) => context.fillText(row.t + 's', x(i), bottom + 7));
+    }
+
+    function show(step) {
+      index = step;
+      const row = current().steps[index];
+      $("score-graph").textContent = four.format(row.scoreGraph);
+      $("score-content").textContent = four.format(row.scoreContent);
+      const delta = row.scoreContent - row.scoreGraph;
+      $("delta").textContent = "Chênh lệch khi thêm metadata: " + (delta >= 0 ? "+" : "−") + four.format(Math.abs(delta));
+      $("graph").replaceChildren(
+        ...field("Số ví có lịch sử đồ thị", row.knownWallets ?? "Thiếu"),
+        ...field("Tỷ lệ ví mua có lịch sử", row.knownBuyerFraction === null ? "Thiếu" : pct.format(row.knownBuyerFraction)),
+        ...field("p95 replay cục bộ", ms.format(row.p95) + " ms")
+      );
+      Array.from(ui.steps.children).forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+      draw();
+    }
+
+    function stop() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      started = null;
+      ui.play.textContent = "Phát lại (20×)";
+    }
+
+    function tick(time) {
+      const elapsed = (time - started) / 50;
+      const next = data.checkpoints.reduce((value, t, i) => t <= elapsed ? i : value, 0);
+      if (elapsed >= data.checkpoints.at(-1)) {
+        stop();
+        show(data.checkpoints.length - 1);
+      } else {
+        if (next !== index) show(next);
+        frame = requestAnimationFrame(tick);
+      }
+    }
+
+    data.cases.forEach((item, i) => ui.token.add(new Option(item.title, i)));
+    data.checkpoints.forEach((time, i) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = time + "s";
+      button.addEventListener("click", () => { stop(); show(i); });
+      ui.steps.appendChild(button);
+    });
+    ui.token.addEventListener("change", () => { stop(); renderToken(); show(0); });
+    ui.play.addEventListener("click", () => {
+      if (started !== null) { stop(); draw(); return; }
+      started = performance.now();
+      ui.play.textContent = "Dừng replay";
+      show(0);
+      frame = requestAnimationFrame(tick);
+    });
+    new ResizeObserver(draw).observe(ui.chart);
+    renderToken();
+    show(0);
+  </script>
+</body>
+</html>

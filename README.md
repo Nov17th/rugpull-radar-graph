@@ -45,6 +45,8 @@ python -m src.run_all --only features gbt_base
 (`experiments/eval_<tag>.md`). Evaluation, prediction files and the procedure for the final test set are
 described in `docs/EVALUATION.md`.
 
+For TV5 metadata features, the validation comparison and the Kibana replay, see [docs/TV5.md](docs/TV5.md).
+
 Outputs go to `data/processed/<preset>/` (or `data/processed/$PROC_OUT/`). The final test set is scored once, on 22 Dec; until then its
 labels live in a separate `labels_final.parquet`: after every feature table of the final preset is built
 (graph features included), run `python scripts/split_final_labels.py final`. See `docs/CONVENTIONS.md` and `docs/DATA_GAPS.md`.

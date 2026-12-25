@@ -1,0 +1,462 @@
+{
+  "trade_source": "https://huggingface.co/datasets/Slinky21/Pumpfun_v2_dataset/resolve/5e7101aa39db6d16b6f05335d1ec9e0be8d03bc4/p01_2026-08_to_2026-11/2026-08_d13-24/trade/trade_20260822T140735.parquet",
+  "code_revision": "1e9ea1a03dfa12937a2099862faff1ab26e7e75a",
+  "cases": [
+    {
+      "mint": "9ECoThnteJxNV5EoWuyAAVg4gTwj1VuqWK5XZRMTpump",
+      "title": "REST IN PEACE",
+      "symbol": "R.I.P",
+      "order": 0,
+      "checkpoint": 0,
+      "created": "2026-08-22T13:12:47+00:00",
+      "risk_graph": 0.9689642860273588,
+      "risk_content": 0.9727365372027278,
+      "metadata": "Đã đọc metadata",
+      "host": "ipfs.io",
+      "signals": "Mô tả ✓ · X — · Website — · Telegram —",
+      "wallets": [
+        {
+          "wallet": "FS4eLk5DoFFbVEjApJAQrNGDWyPN92RGLGRfHmNG2uTK",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.5076221334854536,
+          "bad": 0.23841871078151738,
+          "seeds": 8,
+          "drains": 3,
+          "position": 0,
+          "delta_risk_pp": 0.2860443563390602,
+          "known": true
+        },
+        {
+          "wallet": "CiHR2ADKJvxiCYghVHRN25rSFYy2GWNVFzq8yszXBmWW",
+          "role": "Giao dịch ≤2 giây",
+          "offset": 0,
+          "trust": 0.059761964105489486,
+          "bad": 0.8930465136688753,
+          "seeds": 518,
+          "drains": 322,
+          "position": 1,
+          "delta_risk_pp": -0.3026883556850136,
+          "known": true
+        }
+      ]
+    },
+    {
+      "mint": "558LFdaijTRZcz6joZxvZEWFBTKBAhfZn7SRM6edpump",
+      "title": "NAME THIS SOLANA CAT",
+      "symbol": "SOLCAT",
+      "order": 1,
+      "checkpoint": 0,
+      "created": "2026-08-22T11:25:31+00:00",
+      "risk_graph": 0.9579320387838928,
+      "risk_content": 0.9396510243321328,
+      "metadata": "Đã đọc metadata",
+      "host": "ipfs.io",
+      "signals": "Mô tả ✓ · X ✓ · Website — · Telegram —",
+      "wallets": [
+        {
+          "wallet": "BJcMfK5qRVghxKa1FjgrjaquixgsWB3GQuvkMzbDwxut",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.5769078649734269,
+          "bad": 0.1846228368010017,
+          "seeds": 38,
+          "drains": 1,
+          "position": 0,
+          "delta_risk_pp": -1.5737062103679755,
+          "known": true
+        }
+      ]
+    },
+    {
+      "mint": "7UUbe6BsiYw37XnaDmj716yjcsF3vgmFX1ScBTjwpump",
+      "title": "Security",
+      "symbol": "Security",
+      "order": 2,
+      "checkpoint": 0,
+      "created": "2026-08-22T02:16:28+00:00",
+      "risk_graph": 0.9844313570451145,
+      "risk_content": 0.9854745378682445,
+      "metadata": "Chưa đọc được metadata",
+      "host": "RapidLaunch",
+      "signals": "Các cờ nội dung chưa biết",
+      "wallets": [
+        {
+          "wallet": "3kDLdY9njW2JdLfptie6L4ZbF4rZwCiXpUQDRXGYVsza",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.037736278027109736,
+          "bad": 0.6928624369660015,
+          "seeds": 0,
+          "drains": 11,
+          "position": 0,
+          "delta_risk_pp": 0.41162578085808826,
+          "known": true
+        }
+      ]
+    },
+    {
+      "mint": "9ECoThnteJxNV5EoWuyAAVg4gTwj1VuqWK5XZRMTpump",
+      "title": "REST IN PEACE",
+      "symbol": "R.I.P",
+      "order": 0,
+      "checkpoint": 30,
+      "created": "2026-08-22T13:12:47+00:00",
+      "risk_graph": 0.9802096244276609,
+      "risk_content": 0.9806147195680968,
+      "metadata": "Đã đọc metadata",
+      "host": "ipfs.io",
+      "signals": "Mô tả ✓ · X — · Website — · Telegram —",
+      "wallets": [
+        {
+          "wallet": "FS4eLk5DoFFbVEjApJAQrNGDWyPN92RGLGRfHmNG2uTK",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.5076221334854536,
+          "bad": 0.23841871078151738,
+          "seeds": 8,
+          "drains": 3,
+          "position": 0,
+          "delta_risk_pp": 0.13211744823595528,
+          "known": true
+        },
+        {
+          "wallet": "CiHR2ADKJvxiCYghVHRN25rSFYy2GWNVFzq8yszXBmWW",
+          "role": "Giao dịch ≤2 giây",
+          "offset": 0,
+          "trust": 0.059761964105489486,
+          "bad": 0.8930465136688753,
+          "seeds": 518,
+          "drains": 322,
+          "position": 1,
+          "delta_risk_pp": -0.04743673653993599,
+          "known": true
+        },
+        {
+          "wallet": "GoU9mTtFwQyCSqUyqv7mtA7FSQoqftdavhztXExtvQgb",
+          "role": "Giao dịch sau 2 giây",
+          "offset": 8,
+          "trust": 0.03811066742726754,
+          "bad": 0.692093553907587,
+          "seeds": 0,
+          "drains": 0,
+          "position": 2,
+          "delta_risk_pp": -0.30020707405056074,
+          "known": false
+        }
+      ]
+    },
+    {
+      "mint": "558LFdaijTRZcz6joZxvZEWFBTKBAhfZn7SRM6edpump",
+      "title": "NAME THIS SOLANA CAT",
+      "symbol": "SOLCAT",
+      "order": 1,
+      "checkpoint": 30,
+      "created": "2026-08-22T11:25:31+00:00",
+      "risk_graph": 0.9884674292368886,
+      "risk_content": 0.9859924205388563,
+      "metadata": "Đã đọc metadata",
+      "host": "ipfs.io",
+      "signals": "Mô tả ✓ · X ✓ · Website — · Telegram —",
+      "wallets": [
+        {
+          "wallet": "BJcMfK5qRVghxKa1FjgrjaquixgsWB3GQuvkMzbDwxut",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.5769078649734269,
+          "bad": 0.1846228368010017,
+          "seeds": 38,
+          "drains": 1,
+          "position": 0,
+          "delta_risk_pp": -0.47945957962425445,
+          "known": true
+        }
+      ]
+    },
+    {
+      "mint": "7UUbe6BsiYw37XnaDmj716yjcsF3vgmFX1ScBTjwpump",
+      "title": "Security",
+      "symbol": "Security",
+      "order": 2,
+      "checkpoint": 30,
+      "created": "2026-08-22T02:16:28+00:00",
+      "risk_graph": 0.9874067630164964,
+      "risk_content": 0.9922012763780805,
+      "metadata": "Chưa đọc được metadata",
+      "host": "RapidLaunch",
+      "signals": "Các cờ nội dung chưa biết",
+      "wallets": [
+        {
+          "wallet": "3kDLdY9njW2JdLfptie6L4ZbF4rZwCiXpUQDRXGYVsza",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.037736278027109736,
+          "bad": 0.6928624369660015,
+          "seeds": 0,
+          "drains": 11,
+          "position": 0,
+          "delta_risk_pp": 0.8409546260169858,
+          "known": true
+        },
+        {
+          "wallet": "FnrRohzpYLtLhn6WSHyhUwrjay9ScM3E84Gn1KZuZekg",
+          "role": "Giao dịch sau 2 giây",
+          "offset": 23,
+          "trust": 0.5442671196964783,
+          "bad": 0.41428652876400024,
+          "seeds": 11,
+          "drains": 4,
+          "position": 1,
+          "delta_risk_pp": -0.05110970364242155,
+          "known": true
+        }
+      ]
+    },
+    {
+      "mint": "9ECoThnteJxNV5EoWuyAAVg4gTwj1VuqWK5XZRMTpump",
+      "title": "REST IN PEACE",
+      "symbol": "R.I.P",
+      "order": 0,
+      "checkpoint": 60,
+      "created": "2026-08-22T13:12:47+00:00",
+      "risk_graph": 0.9863122025532131,
+      "risk_content": 0.9841945257957246,
+      "metadata": "Đã đọc metadata",
+      "host": "ipfs.io",
+      "signals": "Mô tả ✓ · X — · Website — · Telegram —",
+      "wallets": [
+        {
+          "wallet": "FS4eLk5DoFFbVEjApJAQrNGDWyPN92RGLGRfHmNG2uTK",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.5076221334854536,
+          "bad": 0.23841871078151738,
+          "seeds": 8,
+          "drains": 3,
+          "position": 0,
+          "delta_risk_pp": 0.22908595251740388,
+          "known": true
+        },
+        {
+          "wallet": "CiHR2ADKJvxiCYghVHRN25rSFYy2GWNVFzq8yszXBmWW",
+          "role": "Giao dịch ≤2 giây",
+          "offset": 0,
+          "trust": 0.059761964105489486,
+          "bad": 0.8930465136688753,
+          "seeds": 518,
+          "drains": 322,
+          "position": 1,
+          "delta_risk_pp": 0.3419042800873937,
+          "known": true
+        },
+        {
+          "wallet": "GoU9mTtFwQyCSqUyqv7mtA7FSQoqftdavhztXExtvQgb",
+          "role": "Giao dịch sau 2 giây",
+          "offset": 8,
+          "trust": 0.03811066742726754,
+          "bad": 0.692093553907587,
+          "seeds": 0,
+          "drains": 0,
+          "position": 2,
+          "delta_risk_pp": 0.2524690849087682,
+          "known": false
+        }
+      ]
+    },
+    {
+      "mint": "558LFdaijTRZcz6joZxvZEWFBTKBAhfZn7SRM6edpump",
+      "title": "NAME THIS SOLANA CAT",
+      "symbol": "SOLCAT",
+      "order": 1,
+      "checkpoint": 60,
+      "created": "2026-08-22T11:25:31+00:00",
+      "risk_graph": 0.9874337370185468,
+      "risk_content": 0.9824098400333262,
+      "metadata": "Đã đọc metadata",
+      "host": "ipfs.io",
+      "signals": "Mô tả ✓ · X ✓ · Website — · Telegram —",
+      "wallets": [
+        {
+          "wallet": "BJcMfK5qRVghxKa1FjgrjaquixgsWB3GQuvkMzbDwxut",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.5769078649734269,
+          "bad": 0.1846228368010017,
+          "seeds": 38,
+          "drains": 1,
+          "position": 0,
+          "delta_risk_pp": -0.9681464522785979,
+          "known": true
+        }
+      ]
+    },
+    {
+      "mint": "7UUbe6BsiYw37XnaDmj716yjcsF3vgmFX1ScBTjwpump",
+      "title": "Security",
+      "symbol": "Security",
+      "order": 2,
+      "checkpoint": 60,
+      "created": "2026-08-22T02:16:28+00:00",
+      "risk_graph": 0.9894394371304434,
+      "risk_content": 0.9899663965025634,
+      "metadata": "Chưa đọc được metadata",
+      "host": "RapidLaunch",
+      "signals": "Các cờ nội dung chưa biết",
+      "wallets": [
+        {
+          "wallet": "3kDLdY9njW2JdLfptie6L4ZbF4rZwCiXpUQDRXGYVsza",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.037736278027109736,
+          "bad": 0.6928624369660015,
+          "seeds": 0,
+          "drains": 11,
+          "position": 0,
+          "delta_risk_pp": 1.0094399607839388,
+          "known": true
+        },
+        {
+          "wallet": "FnrRohzpYLtLhn6WSHyhUwrjay9ScM3E84Gn1KZuZekg",
+          "role": "Giao dịch sau 2 giây",
+          "offset": 23,
+          "trust": 0.5442671196964783,
+          "bad": 0.41428652876400024,
+          "seeds": 11,
+          "drains": 4,
+          "position": 1,
+          "delta_risk_pp": -0.24338784203554045,
+          "known": true
+        }
+      ]
+    },
+    {
+      "mint": "9ECoThnteJxNV5EoWuyAAVg4gTwj1VuqWK5XZRMTpump",
+      "title": "REST IN PEACE",
+      "symbol": "R.I.P",
+      "order": 0,
+      "checkpoint": 300,
+      "created": "2026-08-22T13:12:47+00:00",
+      "risk_graph": 0.9603072497927088,
+      "risk_content": 0.9733016964394089,
+      "metadata": "Đã đọc metadata",
+      "host": "ipfs.io",
+      "signals": "Mô tả ✓ · X — · Website — · Telegram —",
+      "wallets": [
+        {
+          "wallet": "FS4eLk5DoFFbVEjApJAQrNGDWyPN92RGLGRfHmNG2uTK",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.5076221334854536,
+          "bad": 0.23841871078151738,
+          "seeds": 8,
+          "drains": 3,
+          "position": 0,
+          "delta_risk_pp": 0.6772036434407509,
+          "known": true
+        },
+        {
+          "wallet": "CiHR2ADKJvxiCYghVHRN25rSFYy2GWNVFzq8yszXBmWW",
+          "role": "Giao dịch ≤2 giây",
+          "offset": 0,
+          "trust": 0.059761964105489486,
+          "bad": 0.8930465136688753,
+          "seeds": 518,
+          "drains": 322,
+          "position": 1,
+          "delta_risk_pp": 0.4777532674559704,
+          "known": true
+        },
+        {
+          "wallet": "GoU9mTtFwQyCSqUyqv7mtA7FSQoqftdavhztXExtvQgb",
+          "role": "Giao dịch sau 2 giây",
+          "offset": 8,
+          "trust": 0.03811066742726754,
+          "bad": 0.692093553907587,
+          "seeds": 0,
+          "drains": 0,
+          "position": 2,
+          "delta_risk_pp": -0.878547134599593,
+          "known": false
+        }
+      ]
+    },
+    {
+      "mint": "558LFdaijTRZcz6joZxvZEWFBTKBAhfZn7SRM6edpump",
+      "title": "NAME THIS SOLANA CAT",
+      "symbol": "SOLCAT",
+      "order": 1,
+      "checkpoint": 300,
+      "created": "2026-08-22T11:25:31+00:00",
+      "risk_graph": 0.9547037083676246,
+      "risk_content": 0.916465137096898,
+      "metadata": "Đã đọc metadata",
+      "host": "ipfs.io",
+      "signals": "Mô tả ✓ · X ✓ · Website — · Telegram —",
+      "wallets": [
+        {
+          "wallet": "BJcMfK5qRVghxKa1FjgrjaquixgsWB3GQuvkMzbDwxut",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.5769078649734269,
+          "bad": 0.1846228368010017,
+          "seeds": 38,
+          "drains": 1,
+          "position": 0,
+          "delta_risk_pp": 0.6122763950826587,
+          "known": true
+        },
+        {
+          "wallet": "VMLiacxnLSxxau2XEi1XZwEV7BndBSNZ2cfCDYTUBHa",
+          "role": "Giao dịch sau 2 giây",
+          "offset": 250,
+          "trust": 0.37563595499114233,
+          "bad": 0.49487427893366726,
+          "seeds": 118,
+          "drains": 0,
+          "position": 1,
+          "delta_risk_pp": -6.385589307116346,
+          "known": true
+        }
+      ]
+    },
+    {
+      "mint": "7UUbe6BsiYw37XnaDmj716yjcsF3vgmFX1ScBTjwpump",
+      "title": "Security",
+      "symbol": "Security",
+      "order": 2,
+      "checkpoint": 300,
+      "created": "2026-08-22T02:16:28+00:00",
+      "risk_graph": 0.9642368615453675,
+      "risk_content": 0.9657813253182216,
+      "metadata": "Chưa đọc được metadata",
+      "host": "RapidLaunch",
+      "signals": "Các cờ nội dung chưa biết",
+      "wallets": [
+        {
+          "wallet": "3kDLdY9njW2JdLfptie6L4ZbF4rZwCiXpUQDRXGYVsza",
+          "role": "Tạo token",
+          "offset": 0,
+          "trust": 0.037736278027109736,
+          "bad": 0.6928624369660015,
+          "seeds": 0,
+          "drains": 11,
+          "position": 0,
+          "delta_risk_pp": 1.5068306819698507,
+          "known": true
+        },
+        {
+          "wallet": "FnrRohzpYLtLhn6WSHyhUwrjay9ScM3E84Gn1KZuZekg",
+          "role": "Giao dịch sau 2 giây",
+          "offset": 23,
+          "trust": 0.5442671196964783,
+          "bad": 0.41428652876400024,
+          "seeds": 11,
+          "drains": 4,
+          "position": 1,
+          "delta_risk_pp": -1.826742567965423,
+          "known": true
+        }
+      ]
+    }
+  ]
+}
