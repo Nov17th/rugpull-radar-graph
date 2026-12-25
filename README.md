@@ -45,6 +45,8 @@ python -m src.run_all --only features gbt_base
 (`experiments/eval_<tag>.md`). Evaluation, prediction files and the procedure for the final test set are
 described in `docs/EVALUATION.md`.
 
+For TV5 metadata features, the validation comparison and the Kibana replay, see [docs/TV5.md](docs/TV5.md).
+
 Mature-seed graph generation and validation-only comparisons are explicit commands while the
 graph configuration is being selected; see `docs/GRAPH_PROPAGATION.md`. They reuse the shared GBT,
 retain the activity-only controls, and do not evaluate the development or final test sets during tuning.
