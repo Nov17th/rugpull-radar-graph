@@ -74,6 +74,8 @@ often the final test set was scored; see also `docs/DATA_GAPS.md`.
 | `scripts/wallet_history.py`, `scripts/compare_m_prev.py` | Choice of `M_PREV`, the number of earlier tokens per wallet in the token graph |
 | `scripts/check_final_graph.py` | Recomputes the neighbors of random final tokens with separate code |
 | `scripts/explain_*.py` | Diagnosis of the results of XGB-Graph and of the main model; no reported score changes |
+| `scripts/shared_wallets.py` | How often the wallets of a new token have a known past, and how this past relates to survival |
+| `scripts/label_rules.py` | Gain of the main model when the survival rule is looser or stricter |
 | `src/data/metadata_http.py`, `src/data/crawl_metadata.py`, `scripts/crawl_official_metadata.py` | Token metadata: addresses, download, content features |
 | `scripts/run_tv5_official.py`, `scripts/analyze_tv5_report.py`, `scripts/compare_tv5_missing_metadata.py` | Content features added to the main model, compared on validation |
 | `src/stream.py`, `scripts/build_stream_inputs.py`, `scripts/replay_stream.py` | Main model on an event stream (Kafka, Spark, Elasticsearch), compared with the batch scores |
