@@ -35,8 +35,10 @@ Per model, checkpoint and subset (all tokens, new creators, non-mayhem, mayhem),
 
 Per pair `model:reference`: differences of PR-AUC and ROC-AUC with 95% intervals from a paired bootstrap over
 1-hour blocks (B = 1000), two-sided p-values (twice the smaller bootstrap tail, consistent with the 95% interval) with Holm correction over the four checkpoints (separately for all
-tokens and for new creators), robustness subsets (non-mayhem, tokens with trades, no suspected
-self-graduation), and the PR-AUC difference per week and per day.
+tokens and for new creators), the same differences for old creators (`is_new_creator = 0`) and for
+non-mayhem and mayhem tokens, robustness subsets (tokens with trades, no suspected self-graduation, and on the final test set
+tokens created from 25 Sep, whose creators' history before 21-24 Sep touches the 18-20 Sep data gap), and the
+PR-AUC difference per week and per day.
 
 ## Training details shared by the GBT models
 
@@ -59,6 +61,21 @@ self-graduation), and the PR-AUC difference per week and per day.
   PR-AUC by -0.001 to +0.004 depending on the checkpoint, below the noise of the validation set, so the grid
   is unchanged.
 - `drained_now` is not used; `real_sol_frac = real_sol_now / real_sol_max` replaces it.
+
+## Training details of the GNNs (`src/models/gnn.py`)
+
+- GraphSAGE and BWGNN use the token-token graph and the features of XGB-Graph, standardized with the train
+  statistics; `--label-feats` adds the same known neighbor labels as `xgb_graph_lbl`.
+- Two layers (GraphSAGE) or order 2 (BWGNN), 64 hidden units, Adam, class-weighted cross-entropy, full graph per
+  step. Grid `lr` {0.003, 0.01} x `dropout` {0.2, 0.5}, chosen on validation PR-AUC with the first seed.
+- Epochs (at most 400, patience 60) are chosen by PR-AUC on the last day of the train range, then the model is
+  refitted on 15-20 Aug with that number, as for the GBT models.
+- The run is not part of `src/run_all.py`, because torch is optional.
+
+```bash
+PROC_OUT=dev python -m src.models.gnn --model sage --tag dev        # also --model bwgnn, --label-feats
+PROC_OUT=dev python -m src.evaluate --tag dev --suffix _gnn --pairs gbt_baseline:sage gbt_baseline:bwgnn
+```
 
 ## Development runs
 
@@ -89,3 +106,7 @@ PROC_OUT=final python -m src.models.rule --tag final --final --val-from rule_flo
 PROC_OUT=final python -m src.evaluate --tag final --split final --unlock-test \
     --models rule_floor gbt_baseline gbt_graph_k1_v3 --pairs gbt_graph_k1_v3:gbt_baseline
 ```
+
+When the prediction files come from several machines, copy them all into `experiments/preds/` and run the
+same command with `--check` first: it lists every model and checkpoint with its validation rows, final rows and
+seeds, and exits with an error if a file is missing or incomplete.

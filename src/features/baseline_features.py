@@ -6,6 +6,8 @@ Only information available before created_ts + t is used:
   token was created. The window is a fixed 5 days (LOOKBACK_S) so that early train days and test days share
   the same definition. cr_prev_drain_rate = drained / cr_prev_resolved over the creator's non-excluded tokens
   created in those 5 days but more than 24 h before, whose outcome is therefore known (NULL if none).
+  Tokens drained in hour 1 that still graduate within 24 h are ambiguous: the default columns drop them from both
+  good and bad outcomes once that is known, the *_ambgood columns count them as good (docs/CONVENTIONS.md).
 - Content: tokens with the same name / symbol in the previous 24 h and their outcomes, name length, IPFS uri,
   mayhem mode, hour of day.
 - Behaviour up to t: trades, wallets, SOL bought and sold, whether the creator sold, current curve...
@@ -29,6 +31,10 @@ import duckdb
 
 from src.config import (duck, trade_ord, trades_src, CHECKPOINTS, DRAIN_SOL, LABEL_HORIZON_S, LOOKBACK_S,
                         OPEN_MIN_FRAC, OUT, PROC)
+
+# Drained in hour 1 and graduated within 24 h: the outcome is ambiguous (mostly mayhem tokens that "graduate"
+# with an almost empty curve). Default history columns drop these tokens; *_ambgood columns count them as good.
+AMBIG = "(drain_ts IS NOT NULL AND label = 1)"
 
 ID_COLS = ["mint", "creator", "created_ts", "label", "exclude", "is_new_creator", "outcome_ts", "open_t"]
 
@@ -62,14 +68,21 @@ def _history_tables(con) -> None:
     # rate over every recent token would count recent drains and miss recent survivals. Only the creator's
     # non-excluded tokens created in the 5 days before, and more than LABEL_HORIZON_S before, count: every such
     # token has outcome_ts <= created_ts + LABEL_HORIZON_S, strictly before the query token's creation.
+    # Ambiguous tokens (drained in hour 1 AND graduated within 24 h, i.e. drain_ts set and label = 1):
+    #   default columns   -> dropped from both the drained and the resolved count;
+    #   *_ambgood columns -> counted as good (resolved, not drained).
     con.execute(f"""
         CREATE TEMP TABLE cr_rate AS
         SELECT mint, cr_prev_resolved,
-               cr_prev_resolved_drain / nullif(cr_prev_resolved, 0) AS cr_prev_drain_rate
+               cr_prev_resolved_drain / nullif(cr_prev_resolved, 0) AS cr_prev_drain_rate,
+               cr_prev_resolved_ambgood,
+               cr_prev_resolved_drain / nullif(cr_prev_resolved_ambgood, 0) AS cr_prev_drain_rate_ambgood
         FROM (SELECT mint,
-                     coalesce(sum(CASE WHEN NOT exclude THEN 1 ELSE 0 END) OVER w, 0) AS cr_prev_resolved,
-                     coalesce(sum(CASE WHEN NOT exclude AND drain_ts IS NOT NULL THEN 1 ELSE 0 END) OVER w, 0)
-                         AS cr_prev_resolved_drain
+                     coalesce(sum(CASE WHEN NOT exclude AND NOT {AMBIG} THEN 1 ELSE 0 END) OVER w, 0)
+                         AS cr_prev_resolved,
+                     coalesce(sum(CASE WHEN NOT exclude THEN 1 ELSE 0 END) OVER w, 0) AS cr_prev_resolved_ambgood,
+                     coalesce(sum(CASE WHEN NOT exclude AND drain_ts IS NOT NULL AND label = 0 THEN 1 ELSE 0 END)
+                              OVER w, 0) AS cr_prev_resolved_drain
               FROM tok
               WINDOW w AS (PARTITION BY creator ORDER BY created_ts
                            RANGE BETWEEN {LOOKBACK_S} PRECEDING AND {LABEL_HORIZON_S + 1} PRECEDING))
@@ -79,29 +92,51 @@ def _history_tables(con) -> None:
     # Graduated, drained and survived all count non-excluded tokens only.
     # Sort key ts*2+ord: the query row (ord=0) comes before events in the same second (ord=1), so same-second
     # events are not counted; a RANGE of 2*LOOKBACK_S on this key is 5 days.
+    #
+    # Ambiguous tokens (AMBIG) first count like any other: drain at drain_ts, graduation at graduated_ts, survival
+    # at outcome_ts. They are known to be ambiguous only at amb_ts = greatest(drain_ts, outcome_ts); from then on
+    #   default columns   -> the drain, graduation and survival are taken back (no good and no bad outcome);
+    #   *_ambgood columns -> only the drain is taken back (good outcome). The drain count is the same in both.
+    # A correction must only remove an event that is still in the 5-day window. Correction columns (c*) therefore
+    # use a running total: -1 at amb_ts (ord=1: counted once amb_ts < creation) and +1 at event_ts + LOOKBACK_S + 1
+    # (ord=0), the second the original event leaves the window. amb_ts - event_ts < 24 h < LOOKBACK_S.
+    L = LOOKBACK_S
+    amb_ts = "greatest(drain_ts, outcome_ts)"
     for key, alias in [("creator", "cr"), ("lower(trim(token_name))", "nm")]:
         # Drain is observed at +3600 even if the token later graduates.
         # The separate outcome timestamp controls when the survival label is known.
         con.execute(f"""
             CREATE TEMP TABLE ev_{alias} AS
-            SELECT {key} AS k, created_ts AS ts, 0 AS ord, mint, 0 AS g, 0 AS d, 0 AS s FROM tok
-            UNION ALL SELECT {key}, graduated_ts, 1, NULL, 1, 0, 0 FROM tok
+            SELECT {key} AS k, created_ts AS ts, 0 AS ord, mint, 0 AS g, 0 AS d, 0 AS s, 0 AS cg, 0 AS cd, 0 AS cs
+            FROM tok
+            UNION ALL SELECT {key}, graduated_ts, 1, NULL, 1, 0, 0, 0, 0, 0 FROM tok
                       WHERE graduated_ts IS NOT NULL AND NOT grad_5s AND NOT exclude
-            UNION ALL SELECT {key}, drain_ts, 1, NULL, 0, 1, 0 FROM tok WHERE drain_ts IS NOT NULL AND NOT exclude
-            UNION ALL SELECT {key}, outcome_ts, 1, NULL, 0, 0, 1 FROM tok WHERE label = 1 AND NOT exclude
+            UNION ALL SELECT {key}, drain_ts, 1, NULL, 0, 1, 0, 0, 0, 0 FROM tok
+                      WHERE drain_ts IS NOT NULL AND NOT exclude
+            UNION ALL SELECT {key}, outcome_ts, 1, NULL, 0, 0, 1, 0, 0, 0 FROM tok WHERE label = 1 AND NOT exclude
+            UNION ALL SELECT {key}, {amb_ts}, 1, NULL, 0, 0, 0, -1, -1, -1 FROM tok WHERE {AMBIG} AND NOT exclude
+            UNION ALL SELECT {key}, graduated_ts + {L + 1}, 0, NULL, 0, 0, 0, 1, 0, 0 FROM tok
+                      WHERE {AMBIG} AND NOT exclude
+            UNION ALL SELECT {key}, drain_ts + {L + 1}, 0, NULL, 0, 0, 0, 0, 1, 0 FROM tok
+                      WHERE {AMBIG} AND NOT exclude
+            UNION ALL SELECT {key}, outcome_ts + {L + 1}, 0, NULL, 0, 0, 0, 0, 0, 1 FROM tok
+                      WHERE {AMBIG} AND NOT exclude
         """)
         con.execute(f"""
             CREATE TEMP TABLE h_{alias} AS
             SELECT mint,
-                   sum(g) OVER w AS {alias}_prev_grad,
-                   sum(d) OVER w AS {alias}_prev_drain,
-                   sum(s) OVER w AS {alias}_prev_surv
+                   sum(g) OVER w + sum(cg) OVER wc AS {alias}_prev_grad,
+                   sum(d) OVER w + sum(cd) OVER wc AS {alias}_prev_drain,
+                   sum(s) OVER w + sum(cs) OVER wc AS {alias}_prev_surv,
+                   sum(g) OVER w AS {alias}_prev_grad_ambgood,
+                   sum(s) OVER w AS {alias}_prev_surv_ambgood
             FROM ev_{alias}
             WINDOW w AS (PARTITION BY k ORDER BY ts * 2 + ord
-                         RANGE BETWEEN {2 * LOOKBACK_S} PRECEDING AND CURRENT ROW)
+                         RANGE BETWEEN {2 * L} PRECEDING AND CURRENT ROW),
+                   wc AS (PARTITION BY k ORDER BY ts * 2 + ord
+                          RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
             QUALIFY mint IS NOT NULL
         """)
-
 
 def build_features(checkpoints: list[int], bundle: bool = False) -> None:
     con = duck(duckdb.connect())
@@ -159,8 +194,11 @@ def build_features(checkpoints: list[int], bundle: bool = False) -> None:
                    cr.cr_prev_5d, cr.cr_prev_24h, cr.cr_prev_1h, cr.cr_gap_s,
                    hc.cr_prev_grad, hc.cr_prev_drain, hc.cr_prev_surv,
                    rt.cr_prev_resolved, rt.cr_prev_drain_rate,
+                   hc.cr_prev_grad_ambgood, hc.cr_prev_surv_ambgood,
+                   rt.cr_prev_resolved_ambgood, rt.cr_prev_drain_rate_ambgood,
                    cr.name_dup_24h, cr.sym_dup_24h,
                    hn.nm_prev_grad, hn.nm_prev_drain, hn.nm_prev_surv,
+                   hn.nm_prev_grad_ambgood, hn.nm_prev_surv_ambgood,
                    length(k.token_name) AS name_len, length(k.symbol) AS sym_len,
                    (k.uri ILIKE '%ipfs%')::INT AS uri_ipfs,
                    coalesce(k.is_mayhem_mode, false)::INT AS mayhem,

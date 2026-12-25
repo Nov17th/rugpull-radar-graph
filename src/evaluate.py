@@ -8,8 +8,8 @@ For each checkpoint it writes experiments/eval_<tag><suffix>.md and .json with:
 3. Pairs model:reference: paired bootstrap over 1-hour blocks (tokens created in the same hour are not
    independent, so whole hours are resampled) of the PR-AUC and ROC-AUC differences, 95% intervals, two-sided
    p = min(1, 2 min(#{delta <= 0} + 1, #{delta >= 0} + 1) / (B + 1)) with Holm correction over the checkpoints
-   (p < 0.05 matches a 95% interval that excludes 0), robustness subsets, and the
-   difference per day and per week.
+   (p < 0.05 matches a 95% interval that excludes 0), the same for new and old creators, non-mayhem and
+   mayhem tokens, robustness subsets, and the difference per day and per week.
 
 Every model is evaluated on the same tokens: non-excluded and open at t (open_t from features_<t>s.parquet,
 whatever the prediction file contains). Scores are averaged over the seeds (score_s* columns).
@@ -22,6 +22,7 @@ Examples:
     PROC_OUT=dev python -m src.evaluate --tag dev --pairs gbt_graph_k1_v3:gbt_baseline --suffix _graph
     PROC_OUT=final python -m src.evaluate --tag final --split final --pairs gbt_graph_k1_v3:gbt_baseline \
         --unlock-test
+    python -m src.evaluate --tag final --split final --pairs gbt_graph_k1_v3:gbt_baseline --check
 """
 import argparse
 import json
@@ -33,6 +34,7 @@ import pandas as pd
 
 from src import preds
 from src.config import CHECKPOINTS, EXPERIMENTS, OUT
+from src.data.hf_files import parse_day
 from src.eval import DAY_S, SUBSETS, best_threshold, metrics
 from src.lock import require_unlock
 
@@ -239,8 +241,11 @@ def main_tables(models: list[str], tag: str, checkpoints: list[int], ctx: Contex
 PAIR_SUBSETS = {
     "all": lambda d: d,
     "new_creator": lambda d: d[d.is_new_creator == 1],
+    "old_creator": lambda d: d[d.is_new_creator == 0],
     "non_mayhem": lambda d: d[d.mayhem == 0] if "mayhem" in d else d.iloc[0:0],
+    "mayhem": lambda d: d[d.mayhem == 1] if "mayhem" in d else d.iloc[0:0],
     "no 0-trade tokens": lambda d: d[d.n_trades_24h > 0] if "n_trades_24h" in d else d.iloc[0:0],
+    "without 21-24 Sep": lambda d: d[d.created_ts >= parse_day("2026-09-25").timestamp()],
     "no suspected self-graduation": lambda d: d[~d.self_grad.fillna(False).astype(bool)] if "self_grad" in d
     else d.iloc[0:0],
 }
@@ -324,6 +329,26 @@ def evaluate(tag: str, models: list[str], pairs: list[tuple[str, str]], B: int, 
     return res
 
 
+def check_files(models: list[str], tag: str, checkpoints: list[int], split: str) -> bool:
+    """Whether every prediction file is there, with validation rows, rows of the split and score columns."""
+    ok, lines = True, ["| model | t | file | val rows | split rows | seeds |", "|---|---|---|---|---|---|"]
+    for name in models:
+        for t in checkpoints:
+            f = preds.path(f"{name}_{tag}", t)
+            if not f.exists():
+                ok = False
+                lines.append(f"| {name} | {t} s | missing | – | – | – |")
+                continue
+            df = pd.read_parquet(f)
+            n_val, n_split, n_seed = int((df.split == "val").sum()), int((df.split == split).sum()), \
+                len(preds.score_cols(df))
+            ok &= n_val > 0 and n_split > 0 and n_seed > 0
+            lines.append(f"| {name} | {t} s | {f.name} | {n_val:,} | {n_split:,} | {n_seed} |")
+    print("\n".join(lines))
+    print("all prediction files ready" if ok else "some prediction files are missing or incomplete")
+    return ok
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tag", default="dev")
@@ -335,9 +360,13 @@ def main() -> None:
     ap.add_argument("--B", type=int, default=B_DEFAULT)
     ap.add_argument("--checkpoints", type=int, nargs="+", default=CHECKPOINTS)
     ap.add_argument("--unlock-test", action="store_true", help="allow the final test set (from 22 Dec only)")
+    ap.add_argument("--check", action="store_true", help="only check that every prediction file is ready")
     a = ap.parse_args()
     if not a.models and not a.pairs:
         ap.error("give --models and/or --pairs")
+    if a.check:
+        names = list(dict.fromkeys([*a.models, *(m for p in a.pairs for m in p.split(":"))]))
+        raise SystemExit(0 if check_files(names, a.tag, a.checkpoints, a.split) else 1)
     evaluate(a.tag, a.models, [tuple(p.split(":")) for p in a.pairs], a.B, a.checkpoints, a.split, a.labels,
              a.unlock_test, a.suffix)
 

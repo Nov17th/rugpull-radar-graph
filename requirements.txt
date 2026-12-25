@@ -8,5 +8,6 @@ networkx>=3.2
 huggingface_hub>=0.24
 pytest>=8
 joblib>=1.3
+matplotlib>=3.8           # scripts/eda.py
 # GNN models need torch; install the CUDA build separately, e.g.:
 #   pip install torch --index-url https://download.pytorch.org/whl/cu126

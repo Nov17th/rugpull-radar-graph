@@ -16,6 +16,8 @@ T = 1_787_000_000   # creation of the query token Q
 DAY = 86_400
 
 # mint: (created offset from T, drained, survived (label 1), graduated, excluded, counted in the rate)
+# "Counted" is the default rate; P8 (drained in hour 1, graduated within 24 h) is ambiguous: dropped by default,
+# counted as a resolved, not-drained token in the *_ambgood rate.
 PAST = {
     "P1": (-2 * DAY, True, False, False, False, True),                   # drained, resolved
     "P2": (-3 * DAY, False, True, False, False, True),                   # survived, resolved
@@ -24,7 +26,7 @@ PAST = {
     "P5": (-LABEL_HORIZON_S - 1, False, True, False, False, True),       # survival known 1 s before T
     "P6": (-LOOKBACK_S - 1, True, False, False, False, False),           # outside the 5 days
     "P7": (-2 * DAY, True, False, False, True, False),                   # excluded
-    "P8": (-4 * DAY, True, True, True, False, True),                     # drained then graduated: drain counts
+    "P8": (-4 * DAY, True, True, True, False, False),                    # drained then graduated: ambiguous
     "P9": (-LOOKBACK_S, False, False, False, False, True),               # first second of the window, died
 }
 
@@ -51,15 +53,21 @@ def rate(tmp_path, monkeypatch):
     con = duckdb.connect()
     bf._history_tables(con)
     return {r[0]: r[1:] for r in con.execute(
-        "SELECT mint, cr_prev_resolved, cr_prev_drain_rate FROM cr_rate").fetchall()}
+        "SELECT mint, cr_prev_resolved, cr_prev_drain_rate, cr_prev_resolved_ambgood, cr_prev_drain_rate_ambgood "
+        "FROM cr_rate").fetchall()}
 
 
 def test_rate_counts_only_resolved_tokens(rate):
     counted = [m for m, v in PAST.items() if v[5]]
     drained = [m for m in counted if PAST[m][1]]
-    assert rate["Q"] == (len(counted), pytest.approx(len(drained) / len(counted)))
-    assert (len(counted), len(drained)) == (5, 2)
+    assert rate["Q"][:2] == (len(counted), pytest.approx(len(drained) / len(counted)))
+    assert (len(counted), len(drained)) == (4, 1)
+
+
+def test_ambiguous_token_counts_as_good_in_ambgood_rate(rate):
+    # P8 joins the denominator only: 5 resolved, still 1 drained (P1)
+    assert rate["Q"][2:] == (5, pytest.approx(1 / 5))
 
 
 def test_rate_is_null_without_resolved_tokens(rate):
-    assert rate["N"] == (0, None)
+    assert rate["N"] == (0, None, 0, None)

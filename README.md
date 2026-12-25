@@ -47,6 +47,10 @@ described in `docs/EVALUATION.md`.
 
 For TV5 metadata features, the validation comparison and the Kibana replay, see [docs/TV5.md](docs/TV5.md).
 
+Mature-seed graph generation and validation-only comparisons are explicit commands while the
+graph configuration is being selected; see `docs/GRAPH_PROPAGATION.md`. They reuse the shared GBT,
+retain the activity-only controls, and do not evaluate the development or final test sets during tuning.
+
 Outputs go to `data/processed/<preset>/` (or `data/processed/$PROC_OUT/`). The final test set is scored once, on 22 Dec; until then its
 labels live in a separate `labels_final.parquet`: after every feature table of the final preset is built
 (graph features included), run `python scripts/split_final_labels.py final`. See `docs/CONVENTIONS.md` and `docs/DATA_GAPS.md`.
@@ -59,12 +63,16 @@ labels live in a separate `labels_final.parquet`: after every feature table of t
 | `src/data/` | Loading, cleaning, labels |
 | `src/features/` | Features per checkpoint |
 | `src/graph/` | Wallet-token graph and score propagation |
-| `src/models/` | Baselines, main model, GNNs (`gbt.py`: shared GBT training loop; `rule.py`: floor rule) |
+| `src/models/` | Baselines, main model, GNNs (`gbt.py`: shared GBT training loop; `rule.py`: floor rule; `gnn.py`: GraphSAGE and BWGNN, needs torch) |
 | `src/eval.py`, `src/evaluate.py` | Metrics; evaluation of prediction files, block bootstrap |
 | `src/preds.py`, `src/lock.py` | Prediction file format; lock on the final test set |
+| `src/golden/` | Golden set: stratified sample, labels re-derived from the chain, blind review, scoring |
+| `scripts/eda.py` | Figures that describe the data (volume, labels, exclusions, creators, early wallets, graph) |
+| `demo/` | Offline page: pick a token, see its wallet graph and the scores of two models (`build.py`) |
 | `tests/` | Unit tests |
 | `docs/CONVENTIONS.md` | Shared definitions (labels, checkpoints, splits, metrics) |
 | `docs/EVALUATION.md` | Prediction files, metrics, final test procedure |
+| `docs/GOLDEN_SET.md` | Golden set: design, review guide, reporting |
 
 ## Contributing
 
