@@ -166,10 +166,10 @@ other 34 were adjudicated. The result is 153 `dead`, 45 `survived` and 2 `unclea
 Weighted by stratum, the review rejects 49% of the tokens labelled as survivors (95% CI 39-59%), which is 2.0% of all
 tokens. The label rule is therefore generous: it accepts tokens whose trading after hour 1 is very small (the rejected
 survivors have a median of 8 late trades). The label is kept as it is, because changing it now would fit the rule to
-these 200 tokens. The report instead repeats the main comparison under other rules: a looser one (3 late trades from 2 wallets), two
-stricter ones (10 from 5 and 20 from 10), and the strictest of these with a peak of at least 5 SOL as an extra
-condition. The gain of the main model is positive at every checkpoint under all of them; with the 5 SOL condition, its
-95% interval includes zero at 30 and 60 s.
+these 200 tokens. The report instead repeats the main comparison under other rules (`scripts/label_rules.py`): a looser
+one (3 late trades from 2 wallets), two stricter ones (10 from 5 and 20 from 10), and the strictest of these with a peak
+of at least 5 SOL as an extra condition. The gain of the main model is positive at every checkpoint under all of them;
+with the 5 SOL condition, its 95% interval includes zero at 30 and 60 s.
 
 ## Limits
 
