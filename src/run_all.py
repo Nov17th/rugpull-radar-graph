@@ -6,7 +6,7 @@ Add your own steps to steps() in the pull request that adds the module.
 
 Presets (see docs/CONVENTIONS.md):
     dev    history 10-14 Aug, train 15-20 Aug, validation 22-23 Aug, development test 24-27 Aug
-    final  history 14-20 Sep, final test 21 Sep - 6 Oct: tables only; scored once on 22 Dec
+    final  history 14-20 Sep, final test 21 Sep - 6 Oct: tables only (no model, no metric)
 Outputs go to data/processed/<preset>/, or data/processed/$PROC_OUT/ when PROC_OUT is set.
 
 Examples:

@@ -42,24 +42,25 @@ quiet market, not missing data.
 
 - `is_buy` is null for 48% of trades: all of them have `ix_name = 'sell'`, so a null is a sell.
 - `tx_index` is null for 152,954 trades (0.08%): the trade order puts them last.
-- Several trades can share `(slot, tx_index)` and the table has no instruction index, so ties are broken by a convention (row in the HF file). Tables built before this convention (e.g. the 10-27 Aug pilot) used the row in the built file, which is not reproducible. Against that pilot, 15 of 710,921 tokens change `last_1h` or `real_sol_now`; one changes `drained_1h` (label unchanged, 9 creator-history values follow). Labels, `exclude` and `grad_24h` are identical. Two rebuilds with different thread counts now give identical tables.
+- Several trades can share `(slot, tx_index)` and the table has no instruction index, so ties are broken by a convention (row in the HF file). The first build of the 10-27 Aug tables, made before this convention, used the row in the built file, which is not reproducible. Compared with that build, 15 of 710,921 tokens change `last_1h` or `real_sol_now`; one changes `drained_1h` (label unchanged, 9 creator-history values follow). Labels, `exclude` and `grad_24h` are identical. Two rebuilds with different thread counts now give identical tables.
 - 11 files store `tx_index` as int64 instead of int32; DuckDB merges them.
 - No token trades on the bonding curve more than 60 s after graduation.
 
 ## 4. Measurements behind the rules
 
-**How many labels does a trade gap flip?** On 125,849 train tokens without gaps, trades in a random window of
-L minutes inside hours 1-24 were removed and the label recomputed. Labels 0 never flip (missing trades only
-reduce the late-trade count). Share of labels 1 that flip: 0.14% (5 min), 0.34% (10), 0.70% (30), 1.49% (60),
-2.86% (120).
+**How many labels does a trade gap flip?** On the 149,462 train tokens that are not excluded and have no gap,
+trades in a random window of L minutes inside hours 1-24 were removed and the label recomputed. Labels 0 never
+flip, because missing trades only reduce the late-trade count. Share of the 5,853 labels 1 that flip, averaged over
+five random draws: 0.06% (5 min), 0.21% (10), 0.58% (30), 1.15% (60), 2.11% (120).
 
 **Inferring graduation from trades.** On days without graduate gaps, the first trade reaching 84.9 SOL matches
-`graduated_ts` to the second, and only 0.013% of non-graduated tokens reach it. This does not work for mayhem
+`graduated_ts` to the second, and only 0.011% of non-graduated tokens (10-27 Aug) reach it. This does not work for mayhem
 tokens, which graduate with a low curve (median ~1 SOL). The rule is not needed for the chosen split (below).
 
-**Survival floor.** Among surviving tokens that did not graduate, the 24 h peak curve has a clear gap: the
-lowest 5% are below 0.02 SOL, while the 10th percentile is already 1.2 SOL. The floor of 0.1 SOL removes
-3.3% of the positive labels in the development test set.
+**Survival floor.** The development test set has 4,267 tokens that did not graduate but pass the trade and wallet
+conditions of the rule. The 24 h peak of their curve has a clear gap: the lowest 3% stay at or below 0.01 SOL, while the
+5th percentile is 0.32 SOL and the 10th is 2.0 SOL. The floor of 0.1 SOL falls inside this gap. It turns 158
+labels from 1 to 0, which is 2.3% of the positive labels (7,022 without the floor, 6,864 with it).
 
 ## 5. Rules (implemented in `src/data/labels.py`)
 
@@ -69,8 +70,8 @@ Gap columns per token:
 - `histgap_h`: hours of create gaps in the 5 days before creation (reporting only).
 
 A token is excluded when `gap1h_min > 0` (hour 1 decides the drain label and every feature) or
-`gaplate_min >= 60`. A 30 min threshold would exclude 28% of the development test tokens (gaps of 25-26 Aug);
-60 min excludes 6.2% (final test 3.3%). 30 and 120 min are kept as sensitivity runs (`GAPLATE_MAX_MIN`).
+`gaplate_min >= 60`. A 30 min threshold would exclude 27.4% of the development test tokens (gaps of 25-26 Aug);
+with 60 min, trade gaps exclude 5.2% of them, and 2.1% of the final test tokens. 30 and 120 min are kept as sensitivity runs (`GAPLATE_MAX_MIN`).
 
 Not implemented, and not needed for the chosen split, since neither period touches the graduate gaps of
 6-8 Sep and the 28 Aug graduate gap coincides with a 95 min trade gap: excluding mayhem tokens whose 24 h
@@ -86,7 +87,7 @@ overlap a graduate gap, and filling `graduated_ts` from trades in graduate gaps.
 | Validation | 22 Aug - 24 Aug | |
 | Development test | 24 Aug - 28 Aug | used many times; not for main conclusions |
 | Final-test history | 14 Sep - 21 Sep | creator history and graph seeds only |
-| Final test | 21 Sep - 7 Oct | scored once on 22 Dec; after every large gap |
+| Final test | 21 Sep - 7 Oct | opened on 22 Dec; after every large gap |
 
 Purging follows López de Prado (*Advances in Financial Machine Learning*, ch. 7) and drops tokens by
 creation time, not by `outcome_ts`: drained tokens settle earlier than survivors, so dropping by `outcome_ts`
@@ -95,9 +96,15 @@ reported as a check.
 
 ## 7. Distribution shift (not an error)
 
-- New-creator share: about 0.19-0.24 until 11 Sep, then 0.29 (12 Sep), 0.40-0.42 (13-14 Sep), 0.30-0.39 after.
-- Mayhem share: about 0.15-0.18 in August, 0.25-0.39 in September.
-- Results are therefore also reported per week, and the MCC threshold chosen on validation may shift.
+Daily shares over all tokens of the scored days, excluded tokens included:
+
+| Share | 15-27 Aug | 21 Sep - 6 Oct |
+|---|---|---|
+| New creators | 0.18-0.25 | 0.31-0.44 |
+| Mayhem tokens | 0.12-0.24 | 0.19-0.31 |
+
+Results are therefore also reported per week, and the MCC threshold chosen on validation may no longer be the best one
+in the final period.
 
 ## 8. Labelling in related work
 
@@ -119,7 +126,7 @@ and is higher in September. Over the whole period they include all 3,325 graduat
 (46% mayhem).
 
 The SOL rules mislabel them: they can never be drained (peak 0) nor survive by activity (0.1 SOL floor), so a
-token that does not graduate always gets label 0; 363 of them have enough late trades and wallets to survive
+token that does not graduate always gets label 0; 368 of them have enough late trades and wallets to survive
 otherwise. SOL features are all zero, `open_t` is always 1 and `drained_now` is set by any sell. They are
 therefore excluded (`SOL_VIRTUAL_RESERVE_0`); the rule uses creation-time data only. Converting their curve to a
 SOL-equivalent from the token reserves is left for later work.

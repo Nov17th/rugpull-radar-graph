@@ -26,6 +26,6 @@ def require_unlock(lo_ts: float, hi_ts: float, unlock: bool, what: str, today=No
     today = today or datetime.now(timezone.utc).date()
     if not unlock:
         sys.exit(f"{what} touches the final test set {FINAL['test'][0]} - {FINAL['test'][1]}. "
-                 f"It is scored once, on {TEST_UNLOCK}: pass --unlock-test on that day.")
+                 f"It is locked until {TEST_UNLOCK}: pass --unlock-test from that day on.")
     if today < parse_day(TEST_UNLOCK).date():
         sys.exit(f"The final test set is locked until {TEST_UNLOCK} (today is {today}).")

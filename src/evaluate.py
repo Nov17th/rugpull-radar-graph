@@ -19,10 +19,10 @@ labels_final.parquet (--labels), and --unlock-test is needed (src/lock.py).
 
 Examples:
     PROC_OUT=dev python -m src.evaluate --tag dev --models rule_floor gbt_baseline
-    PROC_OUT=dev python -m src.evaluate --tag dev --pairs gbt_graph_k1_v3:gbt_baseline --suffix _graph
-    PROC_OUT=final python -m src.evaluate --tag final --split final --pairs gbt_graph_k1_v3:gbt_baseline \
+    PROC_OUT=dev python -m src.evaluate --tag dev --pairs gbt_walletprop:gbt_baseline --suffix _graph
+    PROC_OUT=final python -m src.evaluate --tag final --split final --pairs gbt_walletprop:gbt_baseline \
         --unlock-test
-    python -m src.evaluate --tag final --split final --pairs gbt_graph_k1_v3:gbt_baseline --check
+    python -m src.evaluate --tag final --split final --pairs gbt_walletprop:gbt_baseline --check
 """
 import argparse
 import json

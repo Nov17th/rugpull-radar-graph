@@ -555,7 +555,7 @@ function bar(label, p, thr, col, rank) {
   return `<div class="row"><span><b style="color:var(--ink)">${label}</b></span><span>hạng ${top} trong ngày</span></div>
     <div class="bar"><div class="fill" style="width:${Math.max(1, 100 * p)}%;background:${col}"></div>
     <div class="thr" style="left:${100 * thr}%"></div><span class="val">${pct(p)}</span></div>
-    <div class="verdict ${safe ? 'safe' : 'risk'}">${safe ? '✓ Trên ngưỡng → đoán là sống' : '⚠ Dưới ngưỡng → cảnh báo rug'}</div>`;
+    <div class="verdict ${safe ? 'safe' : 'risk'}">${safe ? '✓ Trên ngưỡng → đoán là sống' : '⚠ Dưới ngưỡng → đoán là không sống'}</div>`;
 }
 function renderPred() {
   const ps = document.getElementById('predSec');
@@ -577,7 +577,7 @@ function renderPred() {
   const cell = (q, thr, k) => !open(q) ? '<span class="pill na">đóng</span>' : `<span class="pill ${q[k] >= thr ? 'safe' : 'risk'}">${pct(q[k])}</span>`;
   document.getElementById('tlSec').innerHTML = `<h3>Dự đoán qua các mốc</h3><table class="tlv"><tr><th>Mốc</th><th>Trust/Distrust</th><th>XGB-Graph</th></tr>`
     + T.map(x => `<tr class="${x === t ? 'cur' : ''}"><td><button class="time-link" data-time="${x}" aria-pressed="${x === t}">${x} s</button></td><td>${cell(tk.pred[x], th.main[x], 'main')}</td><td>${cell(tk.pred[x], th.second[x], 'second')}</td></tr>`).join('')
-    + `</table><div class="hint" style="margin-top:4px"><span class="pill safe" style="min-width:0">xanh</span> = đoán sống · <span class="pill risk" style="min-width:0">đỏ</span> = cảnh báo rug</div>`;
+    + `</table><div class="hint" style="margin-top:4px"><span class="pill safe" style="min-width:0">xanh</span> = đoán sống · <span class="pill risk" style="min-width:0">đỏ</span> = đoán không sống</div>`;
   document.querySelectorAll('.time-link').forEach(button => {
     button.onclick = () => {
       const target = button.dataset.time, focused = document.activeElement === button;

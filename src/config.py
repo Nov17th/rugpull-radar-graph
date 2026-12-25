@@ -73,7 +73,7 @@ SPLITS = {
     "val": ("2026-08-22", "2026-08-24"),
     "test": ("2026-08-24", "2026-08-28"),
 }
-# Final test set: scored exactly once, on TEST_UNLOCK, with models trained on the development train set.
+# Final test set: locked until TEST_UNLOCK, scored with models trained on the development train set.
 # 14-20 Sep is history only (creator history and graph seeds).
 FINAL = {
     "data_start": "2026-09-14",

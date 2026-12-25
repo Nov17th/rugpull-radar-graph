@@ -3,7 +3,7 @@
 Train mode (default): fit on train, choose parameters and the MCC threshold on validation, score validation and
 the development test set, write experiments/preds/ and save the models in experiments/models/<model>_<tag>/.
 Score mode (--load): score another table with saved models, without retraining. This is how the final test set
-is scored on 22 Dec, by models trained on the development train set.
+is scored by models trained on the development train set.
 
 Rules (docs/CONVENTIONS.md):
 - only non-excluded tokens open at t (open_t = 1) are used to train, choose thresholds and evaluate;
@@ -20,7 +20,8 @@ Rules (docs/CONVENTIONS.md):
 
 Examples:
     PROC_OUT=dev python -m src.models.gbt --tag dev                     # splits from src/config.py
-    PROC_OUT=dev python -m src.models.gbt --tag dev --graph 1 --graph-suffix _v3
+    PROC_OUT=dev python -m src.models.gbt --tag dev --graph 1 --graph-suffix _mature_l2_exclude \
+        --name gbt_walletprop                                             # main model
     PROC_OUT=dev python -m src.models.gbt --tag dev --amb good           # -> gbt_baseline_ambgood_dev
     PROC_OUT=final python -m src.models.gbt --load gbt_baseline_dev --tag final --unlock-test
 """
@@ -226,7 +227,7 @@ def main() -> None:
     ap.add_argument("--graph", type=int, metavar="K", help="add the k-step propagation features")
     ap.add_argument("--restrict", type=int, metavar="K",
                     help="no graph features, but only the tokens that have graph_feats_k{K}")
-    ap.add_argument("--graph-suffix", default="", help="graph feature file suffix, e.g. _v3 or _shuf")
+    ap.add_argument("--graph-suffix", default="", help="graph feature file suffix, e.g. _mature_l2_exclude")
     ap.add_argument("--drop", help="ablation: drop the columns matching this regular expression")
     ap.add_argument("--name", help="result name (default from --graph/--extra)")
     ap.add_argument("--extra", nargs="+", default=[], choices=list(EXTRA), help="extra feature files")
