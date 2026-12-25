@@ -1,96 +1,105 @@
-% GraphSAGE and BWGNN: method, results, label sensitivity, limitations.
-\subsection{Graph neural networks: GraphSAGE and BWGNN}
+\subsection{Graph neural networks for token survival}
 \label{sec:gnn}
 
-\textbf{Method.} Both networks use the same token graph and features as
-XGB-Graph. Edges only go from earlier to later tokens. Each wallet links a new
-token to at most 5 of its most recent tokens of the previous 7 days; wallets
-active in more than 2{,}000 tokens in that window are ignored.
-GraphSAGE~\cite{hamilton2017graphsage} averages neighbour features over 2 layers.
-BWGNN~\cite{tang2022bwgnn} uses Beta wavelets of order 2; we replace its symmetric
-Laplacian with a directed one, so that an earlier token never receives
-information from a later one. Hidden layers have 64 units and the loss is
-class-weighted cross-entropy. We choose the learning rate (0.003 or 0.01) and dropout (0.2
-or 0.5) by validation PR-AUC, and the number of epochs on 20 August, then retrain on
-15--20 August. Scores are averaged over 3 seeds.
+\textbf{Graph construction.}
+GraphSAGE and BWGNN use the same directed graph as XGB-Graph. Each node
+represents a token. For each wallet observed by the checkpoint, we look
+back over the seven days preceding the token's launch hour. We draw incoming
+edges from up to five of the most recent tokens that the wallet entered
+within 300 seconds of their launch. We count creators as participants at
+launch and ignore wallets that entered more than 2{,}000 tokens in the
+window. Messages therefore flow only from earlier tokens to later ones.
+
+\textbf{Models and training.}
+GraphSAGE~\cite{hamilton2017graphsage} combines each node's representation
+with the mean of its incoming neighbours' representations over two layers.
+BWGNN~\cite{tang2022bwgnn} applies second-order beta wavelet filters.
+To preserve the direction of time, we use the directed Laplacian
+$L=I-P$, where $P$ is the row-normalised incoming adjacency matrix.
+Both networks use the same base features as GBT, standardised using
+training statistics. Neither receives neighbour labels as direct inputs.
+
+Both networks use 64 hidden units and class-weighted cross-entropy. For
+each model and checkpoint, we select the learning rate (0.003 or 0.01)
+and dropout probability (0.2 or 0.5) by validation PR-AUC. We use
+20 August to select the number of epochs, refit on 15--20 August and
+average predictions across three random seeds.
 
 \begin{table}[t]
 \centering
-\caption{PR-AUC over all scored tokens at each checkpoint.}
+\caption{PR-AUC on open tokens. Bold values mark the highest score in each column.}
 \label{tab:gnn}
 \small
-\setlength{\tabcolsep}{5pt}
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{lrrrrrrrr}
 \hline
  & \multicolumn{4}{c}{Development test} & \multicolumn{4}{c}{Final test} \\
 Model & 0\,s & 30\,s & 60\,s & 300\,s & 0\,s & 30\,s & 60\,s & 300\,s \\
 \hline
-GBT, features only & 0.235 & 0.387 & 0.438 & 0.607 & 0.181 & 0.308 & 0.352 & 0.517 \\
+GBT & 0.235 & 0.387 & 0.438 & 0.607 & 0.181 & 0.308 & 0.352 & 0.517 \\
 GraphSAGE & 0.231 & 0.385 & 0.440 & 0.604 & 0.171 & 0.293 & 0.337 & 0.518 \\
 BWGNN & 0.232 & 0.384 & 0.438 & 0.607 & 0.175 & 0.301 & 0.353 & 0.528 \\
-\textbf{Trust/Distrust (main)} & \textbf{0.240} & \textbf{0.396} & \textbf{0.449} & \textbf{0.624} & \textbf{0.194} & \textbf{0.321} & \textbf{0.371} & \textbf{0.534} \\
+\textbf{Trust/Distrust} & \textbf{0.240} & \textbf{0.396} & \textbf{0.449} & \textbf{0.624} & \textbf{0.194} & \textbf{0.321} & \textbf{0.371} & \textbf{0.534} \\
 \hline
 \end{tabular}
 \end{table}
 
-\textbf{Results.} The GNNs do not consistently beat the tree model without a
-graph, and both stay below the main model at every checkpoint
-(Table~\ref{tab:gnn}). On the development test set, neither GNN differs from GBT by more than
-0.004, and every 95\% interval of the difference contains 0. On the final test
-set, GraphSAGE is lower than GBT at 0, 30 and 60 seconds and about equal at 300
-seconds. BWGNN is lower at 0 and 30 seconds, about equal at 60 seconds and higher by 0.011 at
-300 seconds (95\% interval 0.008 to 0.013).
+\textbf{Results.}
+Trust/Distrust achieved the highest PR-AUC at every checkpoint on both test
+sets (Table~\ref{tab:gnn}). On the final test set, its largest gain over
+GBT occurred at 60 seconds (0.371 versus 0.352). Both GNNs scored below GBT
+at launch and at 30 seconds. At 60 seconds, BWGNN nearly matched GBT
+(0.353 versus 0.352). At 300 seconds, BWGNN improved on GBT by 0.011
+(95\% confidence interval $[0.008, 0.013]$), while GraphSAGE differed by
+only 0.001. On the development test set, all GNN scores were within 0.004
+of GBT, and every paired 95\% confidence interval for the difference
+included zero.
 
-\textbf{Possible reasons.} We did not test the causes separately. Two
-explanations are plausible. Much of the signal already lies in the token's own
-features, such as the number of early buyers, which tree models use well. In
-addition, the GNNs only see the features of earlier tokens, whereas the main
-model directly uses their known outcomes to score wallets.
+The early wallet count already separates groups with very different
+survival rates (Figure~\ref{fig:wallets}). This may limit the additional
+value of aggregating neighbouring token features. Trust/Distrust also
+uses known outcomes of earlier tokens to score wallets. The comparison
+does not isolate how much of its advantage comes from those outcomes.
 
-\subsection{Sensitivity to the label thresholds}
+\subsection{Sensitivity to the survival definition}
 \label{sec:label-sensitivity}
-We re-scored the development test set with a looser rule (3 trades, 2 wallets)
-and a stricter one (10 trades, 5 wallets), keeping the other conditions.
-Table~\ref{tab:label-sensitivity} gives the difference in PR-AUC from GBT.
+We varied the minimum numbers of trades and distinct non-creator wallets
+required after the first hour. We kept all other conditions fixed and
+evaluated the same development test predictions against each set of labels.
+Training and model selection used the original rule throughout.
 
 \begin{table}[t]
 \centering
-\caption{PR-AUC difference from GBT under three label rules, development test:
-lowest to highest value over the four checkpoints.}
+\caption{Minimum and maximum PR-AUC differences from GBT across the four
+checkpoints on the development test set, in thousandths. Positive values
+favour the listed model.}
 \label{tab:label-sensitivity}
 \small
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{lrcccc}
 \hline
-Rule (trades, wallets) & Survivors & Trust/Distrust & XGB-Graph & GraphSAGE & BWGNN \\
+Trades, wallets & Survivors & Trust/Distrust & XGB-Graph & GraphSAGE & BWGNN \\
 \hline
-3, 2 & 4.7\% & $+0.006$, $+0.017$ & $+0.001$, $+0.012$ & $-0.003$, $+0.004$ & $-0.002$, $+0.002$ \\
-5, 3 (main) & 4.1\% & $+0.006$, $+0.016$ & $+0.002$, $+0.013$ & $-0.004$, $+0.001$ & $-0.003$, $-0.001$ \\
-10, 5 & 3.4\% & $+0.006$, $+0.016$ & $+0.002$, $+0.011$ & $-0.004$, $-0.003$ & $-0.004$, $+0.001$ \\
+3, 2 & 4.7\% & $+6$, $+17$ & $+1$, $+12$ & $-3$, $+4$ & $-2$, $+2$ \\
+5, 3 (main) & 4.1\% & $+6$, $+16$ & $+2$, $+13$ & $-4$, $+1$ & $-3$, $-1$ \\
+10, 5 & 3.4\% & $+6$, $+16$ & $+2$, $+11$ & $-4$, $-3$ & $-4$, $+1$ \\
 \hline
 \end{tabular}
 \end{table}
 
-The main conclusion does not depend on the thresholds. For Trust/Distrust, every
-95\% interval lies above 0 under all three rules; for both GNNs, every interval
-contains 0. XGB-Graph is clearly better than GBT at 300 seconds under all three rules. At 60
-seconds under the main rule, the lower bound is almost exactly 0, so we do not
-claim an improvement there. Only the evaluation labels change here; the models
-are still trained and tuned with the main rule.
+Changing the thresholds moved the survival rate from 3.4\% to 4.7\%
+(Table~\ref{tab:label-sensitivity}). Under all three rules, Trust/Distrust
+outperformed GBT at every checkpoint, with all paired 95\% confidence
+intervals above zero. For both GNNs, every interval included zero.
+XGB-Graph improved on GBT at 300 seconds under all three rules.
 
-\subsection{Limitations of the data and the GNN experiments}
+\subsection{Limitations}
 \label{sec:limitations-data}
-\begin{itemize}
-  \item \textbf{Labels come from a rule.} ``Survived'' means still active or
-  graduated within 24 hours, not safe or profitable. A token that fades out has
-  label 0 even if nobody intended fraud.
-  \item \textbf{The data shift over time.} Tokens from new creators make up
-  19--24\% of tokens in August and 30--39\% in the final test period, so a model
-  trained on six days of August may need regular retraining.
-  \item \textbf{Data gaps remain.} The wallet history of the final test touches
-  the gap of 18--20 September, so history features of tokens created on 21--24
-  September may be incomplete. Excluded tokens, including those not quoted in
-  SOL, are not covered by our results.
-  \item \textbf{The GNN search is small.} We tried 4 configurations per model
-  and checkpoint, so we cannot conclude that GNNs in general do not suit this task.
-\end{itemize}
+The survival label measures short-term trading activity. A token can lose
+activity without fraud, and survival alone establishes neither safety nor
+profitability. The share of tokens from new creators also rose from
+19--24\% in August to 30--39\% in the final test period. The September
+data gap left some early final-test tokens with incomplete wallet histories.
+Both factors complicate comparisons across periods. Finally, we tested
+four hyperparameter combinations per network and checkpoint, so the
+results apply to the two GNN architectures studied here.

@@ -1,139 +1,144 @@
-% Data, labels, splits and exploratory analysis. Label Verification keeps \label{sec:verification}.
 \section{Data}
 \label{sec:data}
 
 \subsection{Source and cleaning}
 \label{sec:source}
-We use the public Pumpfun\_v2 dataset~\cite{pumpfunv2} (CC-BY-4.0), which
-records activity on Pump.fun from 8 August to 8 October 2026. After
-deduplication it contains 2{,}209{,}323 created tokens, 66{,}855 graduations
-and 197{,}065{,}082 trades within 24 hours of token creation. All times are in
-UTC. The source files overlap, so duplicate trades are merged by token, wallet,
-slot, position, side and SOL amount.
+The public Pumpfun\_v2 dataset~\cite{pumpfunv2} (CC BY 4.0) covers Pump.fun
+activity from 8 August to 8 October 2026 (UTC). After deduplication, it contains
+2{,}209{,}323 token launches, 66{,}855 graduations and 197{,}065{,}082 trades
+recorded within 24 hours of launch. To remove duplicates across overlapping
+files, we match trades by token, wallet, slot, transaction index, trade direction
+and SOL amount.
 
-The source has gaps: periods of more than 5 minutes without a trade, or more
-than 10 minutes without a new token. The largest fall on 2--8 and 18--20
-September, and tokens created on those days are not used for training or
-evaluation. We also exclude a token when its label would be unreliable: a trade gap in its first
-hour or at least 60 minutes of gaps in hours 1--24; a quote currency other than
-SOL; graduation within 5 seconds of creation, usually pushed by the creator; or
-less than 24 hours of observed trading. In the development data (10--27 August)
-this removes 38{,}491 of 710{,}921 tokens (5.4\%).
+We flag gaps of at least 5 minutes without a trade or 10 minutes without a
+launch across the platform. The largest gaps occurred on 2--8 and 18--20
+September. We omit these dates from training and evaluation. We also exclude
+tokens with any trade gap in the first hour, at least 60 minutes of gaps in
+the following 23 hours, or a 24-hour observation window that extends beyond
+the data. We restrict the analysis to tokens quoted in SOL and exclude
+graduations within 5 seconds of launch.
 
-\subsection{Labels, checkpoints and splits}
+\subsection{Survival labels and prediction checkpoints}
 \label{sec:labels}
-The dataset has no rug-pull label, so we derive one from the first 24 hours of
-trading. A token \emph{survives} (label 1) if either condition holds:
+The dataset records trades and graduations but does not identify rug pulls.
+We therefore predict \emph{24-hour survival}. A token receives label 1 if it
+graduates within 24 hours. Otherwise, it receives label 1 only if it meets
+all three conditions below.
 \begin{enumerate}
-  \item it graduates within 24 hours; or
-  \item it is not drained in its first hour, receives at least 5 trades from at
-  least 3 wallets other than the creator in hours 1--24, and its bonding curve
-  reaches at least 0.1 SOL.
+  \item The bonding curve is not drained at the end of the first hour.
+  \item After the first hour and through hour 24, at least three distinct
+  wallets other than the creator make at least five trades in total.
+  \item The real SOL reserve on the bonding curve reaches at least 0.1 SOL
+  at some point in the first 24 hours.
 \end{enumerate}
-All other tokens have label 0. A token is \emph{drained} when the last trade of
-the first hour leaves at most 1\% of the highest SOL reserve of that hour. The
-0.1 SOL condition removes tokens that keep trading with almost no money in them;
-on the development test set it lowers the number of survivors from 7{,}022 to
-6{,}864 (2.3\%).
+All remaining tokens receive label 0. We classify a curve as \emph{drained}
+if its first-hour reserve peaks above zero and the last trade of that hour
+leaves at most 1\% of the peak. A token with no trades in that hour does
+not meet this definition. The reserve threshold filters out low-value activity,
+reducing the number of survivors on the development test set from 7{,}022
+to 6{,}864 (a 2.3\% reduction).
 
-Each token is scored 0, 30, 60 and 300 seconds after creation, using only the
-trades made up to that moment. Only \emph{open} tokens are scored: those that
-have neither graduated nor been drained by the checkpoint. Because survivors are
-rare, the main metric is PR-AUC. We compute 95\% confidence intervals with a paired bootstrap
-over creation hours, since tokens created in the same hour are not independent.
+\textbf{Eligibility at prediction time.}
+We score tokens at 0, 30, 60 and 300 seconds after launch. The first
+checkpoint includes all trades in the launch second. At each checkpoint,
+we use only observations available up to that time. A token is \emph{open}
+if it has yet to graduate and either its peak reserve so far is zero
+or its current reserve exceeds 1\% of that peak. This decision
+uses no information from the rest of the first hour.
+
+\subsection{Chronological splits and evaluation}
+\label{sec:splits}
+We split tokens by launch date (Table~\ref{tab:splits}). We leave 21 August
+out of training so that all training labels are available before validation
+begins. Of the 672{,}563 tokens in the four August rows, 37{,}163 (5.5\%)
+fail the exclusion criteria. We use the development test set to refine the
+label and features, and the later test period to assess how well the August
+models generalise over time.
 
 \begin{table}[t]
 \centering
-\caption{Splits by token creation date (2026).}
+\caption{Token counts by launch date in 2026 (UTC). Retained counts precede
+the checkpoint-specific filter for open tokens.}
 \label{tab:splits}
-\begin{tabular}{llrrr}
+\begin{tabular}{llrr}
 \hline
-Split & Dates & Tokens & After exclusion & Survivors \\
+Split & Launch dates & All tokens & Retained \\
 \hline
-History (not scored) & 10--14 Aug & 196{,}842 & 189{,}395 & 3.8\% \\
-Train & 15--20 Aug & 230{,}204 & 219{,}343 & 3.9\% \\
-Validation & 22--23 Aug & 61{,}799 & 59{,}222 & 4.8\% \\
-Development test & 24--27 Aug & 183{,}718 & 167{,}440 & 4.1\% \\
-Final test & 21 Sep--6 Oct & 688{,}950 & 601{,}822 & see results \\
+History & 10--14 Aug & 196{,}842 & 189{,}395 \\
+Training & 15--20 Aug & 230{,}204 & 219{,}343 \\
+Validation & 22--23 Aug & 61{,}799 & 59{,}222 \\
+Development test & 24--27 Aug & 183{,}718 & 167{,}440 \\
+Final test & 21 Sep--6 Oct & 688{,}950 & 601{,}822 \\
 \hline
 \end{tabular}
 \end{table}
 
-We split by date (Table~\ref{tab:splits}), because in use the model always
-learns from the past. Tokens created on 21 August are dropped: their 24-hour labels are
-still forming when validation starts. Tokens of 14--20 September only provide
-wallet history for the final test. We looked at the development test set several
-times while refining labels and features, so our main conclusions rely on the
-final test set. Features at a checkpoint use no later trade, wallet history uses
-only outcomes already known, and hyperparameters are chosen on validation only.
+Launches on 10--14 August and 14--20 September provide wallet history only.
+We train and evaluate on open tokens that pass the exclusion criteria.
+Since survivors are rare, we report the area under the precision--recall
+curve (PR-AUC), computed as average precision with survival as the positive
+class. To compare models, we draw 1{,}000 bootstrap samples of launch
+hours, keeping each hour's tokens together and using the same samples for
+both models. We report 95\% confidence intervals for differences in PR-AUC.
 
-\subsection{Label Verification}
+\subsection{Label verification}
 \label{sec:verification}
-\textbf{Does the pipeline reproduce the chain?} We checked a stratified sample
-of 200 development-test tokens. Applying the same survival rule to on-chain
-transactions reproduced all 200 labels; the conservative 95\% upper bound on the
-weighted disagreement rate is 6.8\%. This checks the data pipeline, not whether
-the rule captures a genuine market.
+We checked a stratified sample of 200 tokens from the development test set.
+Recomputing the labels from on-chain transactions reproduced all 200 labels.
+The conservative 95\% upper bound on the weighted disagreement rate was 6.8\%.
+This check tests whether the pipeline implements the rule consistently.
 
-\textbf{Does the rule describe a real market?} For the same 200 tokens, two
-separate AI reviews judged from evidence cards whether each token
-sustained a real market during its first 24 hours, without seeing dataset labels
-or model scores. The first review gave 125 \emph{dead}, 51 \emph{survived} and
-24 \emph{unclear}; the second, which re-checked cards that differed from a
-rule-based draft or had low confidence, gave 157, 43 and 0. They agreed on 166 tokens
-(83\%, Cohen's $\kappa = 0.63$). An AI adjudicator resolved the other 34 from the
-same cards, seeing both verdicts and reasons: 28 \emph{dead}, 4 \emph{survived}
-and 2 \emph{unclear}. The resulting reference has 153 \emph{dead}, 45
-\emph{survived} and 2 \emph{unclear} tokens. These are unweighted sample counts.
-All verdicts come from AI reviewers, so agreement measures consistency, not
-accuracy against human experts.
-% TODO (TV2): add the weighted label error from experiments/golden_dev.md once
-% `python -m src.golden.score --name dev` has been run with adjudication.csv.
+Two AI reviews assessed sustained trading for the same tokens from trading summaries with labels and model
+scores hidden. The reviews agreed on 166 of 200 tokens (83\%, Cohen's
+$\kappa = 0.63$). After an AI adjudicator reviewed the 34 disagreements,
+the sample contained 45 survivors, 153 non-survivors and two uncertain cases.
+These counts are unweighted. The agreement rate measures consistency between
+reviews and does not establish the accuracy of the survival rule.
 
 \subsection{Exploratory analysis}
 \label{sec:eda}
-This section uses development data only. Relations between a feature and
-survival are computed on the training split.
+Across the August training, validation and development test splits,
+69--70\% of tokens were drained by the end of the first hour.
+Survival rates were 3.9\%, 4.8\% and 4.1\%, respectively.
+The share of open tokens fell from 98--99\% at launch to 43--44\% at
+300 seconds. Over the same interval, the survival rate among open tokens
+rose from 3.9--4.8\% to 6.7--8.2\%. A higher PR-AUC at a later checkpoint
+can therefore reflect both additional trading information and a higher
+proportion of survivors.
 
-\textbf{Most tokens die within an hour.} In every split, 69--70\% of tokens are
-drained in the first hour, 26--27\% fade out later and only 3.9--4.8\% survive.
-
-\textbf{The task changes with the checkpoint.} At 0 seconds, 98--99\% of tokens
-are still open; at 300 seconds, only 43--44\%. Among open tokens the
-survivor share rises from 3.9--4.8\% to 6.7--8.2\%. Part of the increase in PR-AUC
-between checkpoints therefore comes from a higher base rate.
-
-\textbf{The creator's history matters.} Wallets that created no token in the
-previous 5 days have a survivor share of 7.1\%, against 2.7\% for wallets that
-created at least 100.
-
-\textbf{Early buyers are a strong signal} (Figure~\ref{fig:wallets}). At 30
-seconds, tokens with no wallet other than the creator survive in 0.6\% of cases,
-and tokens with at least 100 such wallets in 36.7\%. A model without a graph can
-already use this signal.
+\textbf{Creator history and early participation.}
+On the training split, 7.1\% of tokens survived when the creator had launched
+no other tokens in the preceding five days, compared with 2.7\% when the
+creator had launched at least 100. The contrast was larger for early
+participation (Figure~\ref{fig:wallets}). At 30 seconds, the survival rate
+was 0.6\% for tokens with no traders other than the creator and 36.7\% for
+those with at least 100 other wallets. A tree model can use this count
+directly.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/eda_early_wallets.pdf}
-\caption{Survivor share by number of early wallets other than the creator,
-training split. Bars show 95\% confidence intervals.}
+\caption{Survival rate by number of distinct early trading wallets, excluding
+the creator, on the training split. Error bars show 95\% confidence intervals.}
 \label{fig:wallets}
 \end{figure}
 
-\textbf{Neighbours in the token graph carry information}
-(Figure~\ref{fig:graph}). A new token is linked to earlier tokens in which its
-early wallets took part during the previous 7 days. Depending on the checkpoint,
-72--83\% of tokens have at least one such link. At 60 seconds, tokens whose known neighbours all
-died survive in 3.8\% of cases, against 20.2\% when more than half of them
-survived. For 65\% of tokens no neighbour has a known outcome yet; only 1.8\% of
-these survive. This is a correlation: popular tokens also have more
-neighbours, so only a comparison of models with and without the graph shows what
-the graph adds.
+\textbf{Shared wallets.}
+Depending on the checkpoint, 72--83\% of training tokens shared a wallet
+with at least one earlier launch in the seven-day history window
+(Figure~\ref{fig:graph}). A link does not guarantee a known outcome.
+At 60 seconds, 65\% of tokens had no neighbour with a known outcome, and
+only 1.8\% of that group survived. Among tokens with known neighbour
+outcomes, survival ranged from 3.8\% when none of those neighbours survived
+to 20.2\% when more than half survived. Since tokens with more traders also
+have more opportunities to form links, we compare graph models with a
+baseline that already includes the trader count.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/eda_graph.pdf}
-\caption{Links to earlier tokens, and survivor share by the share of surviving
-neighbours at 60 seconds, training split.}
+\caption{Median and interquartile range of the number of linked earlier tokens
+(left) and survival rate by the fraction of known neighbours that survived
+at the 60-second checkpoint (right). Both panels use the training split.}
 \label{fig:graph}
 \end{figure}

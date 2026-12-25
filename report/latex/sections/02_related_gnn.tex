@@ -1,26 +1,23 @@
-% Related work, GNN part (about half a page). Paste into the Related Work section.
 \subsection{Graph neural networks for fraud detection}
 \label{sec:related-gnn}
 
-\textbf{Models.} GraphSAGE~\cite{hamilton2017graphsage} computes the
-representation of a node by aggregating the features of its neighbours, and it
-can score nodes that were not seen during training. This matters here because
-every token to be scored is new. Aggregation tends to make a node look like its
-neighbours, which can hide an unusual one. Tang et al.~\cite{tang2022bwgnn}
-observe that anomalies move spectral energy from low to high frequencies, and
-propose BWGNN, whose Beta wavelets act as band-pass filters that keep this
-signal.
+A newly created token has little trading history, but its creator and early
+traders may have participated in earlier launches. GraphSAGE~\cite{hamilton2017graphsage}
+can represent a new token by combining its own features with those of its
+neighbours. Averaging, however, can obscure differences between a token and its
+neighbours. Tang et al.~\cite{tang2022bwgnn} found that graph anomalies often
+shift signal energy towards higher frequencies. Their model, BWGNN, uses
+beta wavelets to capture variation across frequency bands.
 
-\textbf{Comparisons with tree models.} Several studies report that graph
-networks do not automatically beat tree ensembles. On the Elliptic graph of
-Bitcoin transactions, Weber et al.~\cite{weber2019elliptic} obtain better
-results with a random forest than with graph convolutional networks. GADBench~\cite{tang2023gadbench}
-compares 29 models on ten datasets and finds that tree ensembles with simple
-neighbourhood aggregation outperform recent GNNs designed for anomaly
-detection.
+Tree ensembles provide a useful baseline for this comparison. On the Elliptic
+Bitcoin transaction graph, a random forest outperformed the graph convolutional
+networks evaluated by Weber et al.~\cite{weber2019elliptic}. Across ten datasets,
+GADBench~\cite{tang2023gadbench} found that tree ensembles with simple
+neighbourhood statistics often outperformed specialised graph neural networks
+(GNNs).
 
-\textbf{Our setting.} We therefore compare GraphSAGE and BWGNN with a
-gradient-boosted tree model on the same features, tokens and checkpoints.
-Two constraints differ from the usual static benchmarks: edges may only carry
-information from earlier to later tokens, and the outcome of a neighbour can be
-used only once it is known.
+We ask whether learning from shared wallets improves predictions of 24-hour
+token survival beyond what a gradient-boosted tree (GBT) can achieve with
+token features alone. We compare models on the same open tokens at each
+checkpoint. Messages flow from earlier launches to later ones, and models
+that use past outcomes can access them only after they become known.
